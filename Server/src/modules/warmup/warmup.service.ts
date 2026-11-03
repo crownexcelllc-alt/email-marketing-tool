@@ -208,7 +208,7 @@ export class WarmupService {
     try {
       await client.connect();
       const boxes = await client.list();
-      const folders = boxes.map((b) => b.path);
+      const folders = boxes.map((b: { path: string }) => b.path);
       const spamFolder = this.pickSpamFolder(boxes);
       return { result: 'passed', folders, spamFolder };
     } catch (error) {

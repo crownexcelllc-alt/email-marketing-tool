@@ -1,8 +1,9 @@
 'use client';
 
-import { Flame, Inbox, Loader2, Play, Settings2, ShieldCheck } from 'lucide-react';
+import { Flame, Inbox, Loader2, Play, Plus, Settings2, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { SenderAccountFormDialog } from '@/components/sender-accounts/sender-account-form-dialog';
 import { WarmupConfigDialog } from '@/components/warmup/warmup-config-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,6 +17,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { HttpClientError } from '@/lib/api/errors';
+import { createSenderAccount } from '@/lib/api/sender-accounts';
 import {
   getWarmupOverview,
   runWarmupNow,
@@ -23,6 +25,7 @@ import {
   type WarmupOverview,
   type WarmupSender,
 } from '@/lib/api/warmup';
+import type { SenderAccountFormValues } from '@/lib/validators/sender-account';
 
 function errorMessage(error: unknown): string {
   if (error instanceof HttpClientError) return error.message;
@@ -44,6 +47,8 @@ export default function WarmupPage() {
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [configSender, setConfigSender] = useState<WarmupSender | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isSavingSender, setIsSavingSender] = useState(false);
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -103,6 +108,23 @@ export default function WarmupPage() {
     setIsDialogOpen(true);
   };
 
+  // Add a new email sender straight from the warm-up page (needs 2+ to run the
+  // pool). Reuses the Sender Accounts form; a new inbox shows up here once saved.
+  const handleAddSender = async (values: SenderAccountFormValues) => {
+    setIsSavingSender(true);
+    try {
+      await createSenderAccount(values);
+      toast.success('Email sender added.');
+      setIsAddOpen(false);
+      await load();
+    } catch (error) {
+      toast.error(errorMessage(error));
+      throw error;
+    } finally {
+      setIsSavingSender(false);
+    }
+  };
+
   return (
     <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -116,10 +138,20 @@ export default function WarmupPage() {
             each other on a slowly rising schedule, rescue warm-up mail from spam, and auto-reply.
           </p>
         </div>
-        <Button onClick={handleRunNow} disabled={isRunning || !overview?.canRunFullLoop}>
-          {isRunning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
-          Run cycle now
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            className="border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+            onClick={() => setIsAddOpen(true)}
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            Add email
+          </Button>
+          <Button onClick={handleRunNow} disabled={isRunning || !overview?.canRunFullLoop}>
+            {isRunning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+            Run cycle now
+          </Button>
+        </div>
       </div>
 
       {!isLoading && overview && !overview.canRunFullLoop && (
@@ -168,9 +200,13 @@ export default function WarmupPage() {
               <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading…
             </div>
           ) : !overview || overview.senders.length === 0 ? (
-            <p className="py-10 text-center text-sm text-zinc-400">
-              No email sender accounts yet. Add one under Sender Accounts first.
-            </p>
+            <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-zinc-400">
+              <p>No email sender accounts yet. Add one to start warming up.</p>
+              <Button onClick={() => setIsAddOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                Add email
+              </Button>
+            </div>
           ) : (
             <Table>
               <TableHeader>
@@ -268,6 +304,13 @@ export default function WarmupPage() {
         open={isDialogOpen}
         onOpenChange={setIsDialogOpen}
         onSaved={load}
+      />
+
+      <SenderAccountFormDialog
+        open={isAddOpen}
+        onOpenChange={setIsAddOpen}
+        onSubmit={handleAddSender}
+        isSubmitting={isSavingSender}
       />
     </section>
   );

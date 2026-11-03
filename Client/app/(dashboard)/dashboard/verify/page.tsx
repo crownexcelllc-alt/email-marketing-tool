@@ -8,6 +8,7 @@ import {
   Loader2,
   MailCheck,
   ShieldAlert,
+  ShieldCheck,
   Upload,
   Users,
   XCircle,
@@ -74,6 +75,22 @@ const VERDICT: Record<
   },
 };
 
+// A clean domain whose mailbox couldn't be probed (SMTP off/blocked) is honest
+// RISKY under the hood, but "Risky" reads as a warning. Show it as a distinct,
+// neutral-positive "Valid domain" so a good address doesn't look like a problem.
+const DOMAIN_OK: { label: string; className: string; icon: typeof CheckCircle2 } = {
+  label: 'Valid domain',
+  className: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+  icon: ShieldCheck,
+};
+
+function resolveVerdict(r: EmailVerificationResult) {
+  if (r.deliverability === 'risky' && r.reason === 'mx_ok_not_probed') {
+    return DOMAIN_OK;
+  }
+  return VERDICT[r.deliverability];
+}
+
 function parseEmails(raw: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -102,13 +119,11 @@ export default function VerifyPage() {
   const tooMany = parsed.length > MAX_BULK;
 
   const counts = useMemo(() => {
-    const base: Record<EmailDeliverability, number> = {
-      deliverable: 0,
-      undeliverable: 0,
-      risky: 0,
-      unknown: 0,
-    };
-    for (const r of results) base[r.deliverability] += 1;
+    const base = { deliverable: 0, domainOk: 0, risky: 0, undeliverable: 0, unknown: 0 };
+    for (const r of results) {
+      if (r.deliverability === 'risky' && r.reason === 'mx_ok_not_probed') base.domainOk += 1;
+      else base[r.deliverability] += 1;
+    }
     return base;
   }, [results]);
 
@@ -340,11 +355,21 @@ export default function VerifyPage() {
       {results.length > 0 && (
         <>
           <div className="flex flex-wrap gap-2">
-            {(Object.keys(VERDICT) as EmailDeliverability[]).map((key) => (
-              <Badge key={key} variant="outline" className={VERDICT[key].className}>
-                {VERDICT[key].label}: {counts[key]}
-              </Badge>
-            ))}
+            <Badge variant="outline" className={VERDICT.deliverable.className}>
+              Deliverable: {counts.deliverable}
+            </Badge>
+            <Badge variant="outline" className={DOMAIN_OK.className}>
+              Valid domain: {counts.domainOk}
+            </Badge>
+            <Badge variant="outline" className={VERDICT.risky.className}>
+              Risky: {counts.risky}
+            </Badge>
+            <Badge variant="outline" className={VERDICT.undeliverable.className}>
+              Undeliverable: {counts.undeliverable}
+            </Badge>
+            <Badge variant="outline" className={VERDICT.unknown.className}>
+              Unknown: {counts.unknown}
+            </Badge>
           </div>
 
           <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
@@ -374,7 +399,7 @@ export default function VerifyPage() {
                 </TableHeader>
                 <TableBody>
                   {results.map((r) => {
-                    const verdict = VERDICT[r.deliverability];
+                    const verdict = resolveVerdict(r);
                     const Icon = verdict.icon;
                     return (
                       <TableRow key={r.input} className="border-zinc-800 align-top">
@@ -449,5 +474,7 @@ function Flag({ ok, label }: { ok: boolean; label: string }) {
 function SmtpFlag({ smtp }: { smtp: EmailVerificationResult['checks']['smtp'] }) {
   if (smtp === 'accepted') return <Chip label="✓ SMTP" tone="zinc" />;
   if (smtp === 'rejected') return <Chip label="✕ SMTP" tone="red" />;
+  // "skipped" = SMTP is off (MX-only mode), not a failure — show it as neutral.
+  if (smtp === 'skipped') return <Chip label="MX only" tone="zinc" />;
   return <Chip label={`SMTP ${smtp}`} tone="amber" />;
 }

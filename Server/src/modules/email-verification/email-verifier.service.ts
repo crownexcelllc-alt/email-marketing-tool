@@ -38,7 +38,7 @@ const REASON_MESSAGES: Record<EmailVerificationReason, string> = {
   [EmailVerificationReason.PROBE_BLOCKED]:
     "The mail server blocked this server's IP (reputation/blocklist), so the mailbox could not be confirmed. Verify from a clean IP with a reverse-DNS (PTR) record.",
   [EmailVerificationReason.MX_OK_UNVERIFIED]:
-    'The domain can receive mail; mailbox existence was not probed.',
+    'The domain is valid and set up to receive mail. The individual mailbox was not probed, so delivery is likely but not fully confirmed.',
 };
 
 /** Shapes the final verdict + message for a given reason. */
@@ -141,16 +141,13 @@ export class EmailVerifierService {
       );
     }
 
-    // 3) SMTP mailbox probe (best-effort).
+    // 3) SMTP mailbox probe (best-effort). When SMTP is turned off — e.g. the host
+    // blocks outbound port 25 — we stop at domain level: syntax + MX + disposable +
+    // role are everything we can honestly check. A clean, mail-receiving domain is
+    // "likely deliverable" but never *confirmed*, so it stays RISKY, not green.
     if (!EMAIL_VERIFY_CONFIG.smtpEnabled) {
       checks.smtp = 'skipped';
-      const reason = checks.roleAccount
-        ? EmailVerificationReason.ROLE_ACCOUNT
-        : EmailVerificationReason.MX_OK_UNVERIFIED;
-      const deliverability = checks.roleAccount
-        ? EmailDeliverability.RISKY
-        : EmailDeliverability.UNKNOWN;
-      return verdict(input, email, deliverability, reason, checks.roleAccount ? 50 : 60, checks);
+      return this.domainLevelVerdict(input, email, checks);
     }
 
     return this.probeMailbox(input, email, domain, mxHosts, checks);
@@ -384,16 +381,57 @@ export class EmailVerifierService {
       await sleep(EMAIL_VERIFY_CONFIG.retryDelayMs);
     }
 
-    // No definitive answer anywhere. Domain is valid (it has MX), so this is
-    // "unknown", never "undeliverable". Pick the most informative reason.
+    // No definitive SMTP answer. The domain is valid (it has MX), so this is never
+    // "undeliverable". Greylisting is genuinely temporary, so we keep it "unknown"
+    // and the user retries later. Otherwise the probe was blocked / couldn't reach
+    // the server (common when outbound port 25 is firewalled) — there is nothing
+    // more SMTP can tell us, so we degrade to the honest domain-level verdict
+    // instead of a scary "unknown".
     checks.smtp = 'unknown';
-    const reason = sawBlocked
-      ? EmailVerificationReason.PROBE_BLOCKED
-      : sawGreylist
-        ? EmailVerificationReason.GREYLISTED
-        : EmailVerificationReason.SMTP_BLOCKED;
-    const score = reason === EmailVerificationReason.GREYLISTED ? 50 : 60;
-    return verdict(input, email, EmailDeliverability.UNKNOWN, reason, score, checks);
+    if (sawGreylist && !sawBlocked) {
+      return verdict(
+        input,
+        email,
+        EmailDeliverability.UNKNOWN,
+        EmailVerificationReason.GREYLISTED,
+        50,
+        checks,
+      );
+    }
+    return this.domainLevelVerdict(input, email, checks);
+  }
+
+  /**
+   * Verdict when the mailbox itself can't be probed (SMTP off or unreachable) but
+   * the domain is otherwise clean. Everything definitive has already been ruled
+   * out upstream (bad syntax, no MX, disposable), so here we only separate a
+   * shared role mailbox from an ordinary one. Neither is "confirmed", so both are
+   * RISKY — a clean address scores high enough to send with light caution, a role
+   * mailbox lower.
+   */
+  private domainLevelVerdict(
+    input: string,
+    email: string,
+    checks: EmailVerificationChecks,
+  ): EmailVerificationResult {
+    if (checks.roleAccount) {
+      return verdict(
+        input,
+        email,
+        EmailDeliverability.RISKY,
+        EmailVerificationReason.ROLE_ACCOUNT,
+        55,
+        checks,
+      );
+    }
+    return verdict(
+      input,
+      email,
+      EmailDeliverability.RISKY,
+      EmailVerificationReason.MX_OK_UNVERIFIED,
+      72,
+      checks,
+    );
   }
 
   /** 2xx acceptance. */
