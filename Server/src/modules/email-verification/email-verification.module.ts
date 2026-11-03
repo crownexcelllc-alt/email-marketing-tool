@@ -1,0 +1,16 @@
+import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { ContactsModule } from '../contacts/contacts.module';
+import { EmailVerificationController } from './email-verification.controller';
+import { EmailVerificationService } from './email-verification.service';
+import { EmailVerifierService } from './email-verifier.service';
+
+@Module({
+  // ContactsModule re-exports its Mongoose models, so the Contact model is
+  // available here without re-registering the schema (keeps one source of truth).
+  imports: [AuthModule, ContactsModule],
+  controllers: [EmailVerificationController],
+  providers: [EmailVerifierService, EmailVerificationService],
+  exports: [EmailVerifierService, EmailVerificationService],
+})
+export class EmailVerificationModule {}

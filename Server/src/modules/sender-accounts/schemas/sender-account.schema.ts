@@ -11,6 +11,10 @@ import {
   SENDER_STATUS_VALUES,
   WHATSAPP_QUALITY_STATUS_VALUES,
 } from '../constants/sender-account.enums';
+import {
+  WARMUP_STATUS_VALUES,
+  WarmupStatus,
+} from '../../warmup/constants/warmup.enums';
 
 @Schema({ _id: false })
 export class SenderSecrets {
@@ -22,6 +26,82 @@ export class SenderSecrets {
 
   @Prop({ type: String, select: false, default: null })
   webhookVerifyTokenEncrypted!: string | null;
+
+  @Prop({ type: String, select: false, default: null })
+  imapPassEncrypted!: string | null;
+}
+
+/**
+ * Optional IMAP access for an email sender. Required only for the full warmup
+ * loop (rescue warmup mail from spam, mark it read/important, auto-reply).
+ */
+@Schema({ _id: false })
+export class ImapSenderConfig {
+  @Prop({ required: true, trim: true })
+  imapHost!: string;
+
+  @Prop({ required: true, min: 1, max: 65535, default: 993 })
+  imapPort!: number;
+
+  @Prop({ required: true, default: true })
+  imapSecure!: boolean;
+
+  @Prop({ required: true, trim: true })
+  imapUser!: string;
+}
+
+/** Per-sender warmup counters, surfaced in the warmup dashboard. */
+@Schema({ _id: false })
+export class WarmupStats {
+  @Prop({ required: true, min: 0, default: 0 })
+  totalSent!: number;
+
+  @Prop({ required: true, min: 0, default: 0 })
+  totalReceivedInbox!: number;
+
+  @Prop({ required: true, min: 0, default: 0 })
+  totalRescuedFromSpam!: number;
+
+  @Prop({ required: true, min: 0, default: 0 })
+  totalReplied!: number;
+
+  /** 0-100: share of received warmup mail that landed straight in the inbox. */
+  @Prop({ required: true, min: 0, max: 100, default: 100 })
+  deliverabilityScore!: number;
+
+  @Prop({ type: Date, default: null })
+  lastCycleAt!: Date | null;
+
+  @Prop({ type: Date, default: null })
+  lastScanAt!: Date | null;
+}
+
+/** Warmup configuration + ramp state for an email sender. */
+@Schema({ _id: false })
+export class WarmupConfig {
+  @Prop({ required: true, default: false })
+  enabled!: boolean;
+
+  @Prop({ required: true, enum: WARMUP_STATUS_VALUES, default: WarmupStatus.INACTIVE })
+  status!: WarmupStatus;
+
+  @Prop({ type: Date, default: null })
+  startedAt!: Date | null;
+
+  @Prop({ required: true, min: 1, default: 4 })
+  rampStartVolume!: number;
+
+  @Prop({ required: true, min: 1, default: 3 })
+  rampIncrementPerDay!: number;
+
+  @Prop({ required: true, min: 1, default: 40 })
+  maxDailyVolume!: number;
+
+  @Prop({ required: true, min: 0, max: 100, default: 35 })
+  replyRatePercent!: number;
+
+  @Prop({ type: WarmupStats, default: () => ({}) })
+  stats!: WarmupStats;
 }
 
 @Schema({ _id: false })
@@ -106,6 +186,12 @@ export class SenderAccount {
 
   @Prop({ type: WhatsappSenderConfig, default: null })
   whatsapp!: WhatsappSenderConfig | null;
+
+  @Prop({ type: ImapSenderConfig, default: null })
+  imap!: ImapSenderConfig | null;
+
+  @Prop({ type: WarmupConfig, default: null })
+  warmup!: WarmupConfig | null;
 
   @Prop({ type: SenderSecrets, default: () => ({}) })
   secrets!: SenderSecrets;

@@ -1,0 +1,41 @@
+import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
+import { AuthUser } from '../../common/types/auth-user.type';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { UpdateWarmupDto } from './dto/update-warmup.dto';
+import { WarmupService } from './warmup.service';
+
+@Controller('warmup')
+@UseGuards(JwtAuthGuard)
+export class WarmupController {
+  constructor(private readonly warmupService: WarmupService) {}
+
+  /** Pool summary + every email sender with its warmup config and stats. */
+  @Get('overview')
+  overview(@CurrentUser() authUser: AuthUser) {
+    return this.warmupService.getOverview(authUser);
+  }
+
+  /** Enable/disable warmup, tune the ramp, or attach IMAP credentials. */
+  @Patch('senders/:id')
+  update(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Body() dto: UpdateWarmupDto,
+    @CurrentUser() authUser: AuthUser,
+  ) {
+    return this.warmupService.updateConfig(id, dto, authUser);
+  }
+
+  /** Verify the saved IMAP credentials and locate the spam folder. */
+  @Post('senders/:id/test-imap')
+  testImap(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() authUser: AuthUser) {
+    return this.warmupService.testImap(id, authUser);
+  }
+
+  /** Kick off one warmup cycle immediately for the current workspace. */
+  @Post('run-now')
+  runNow(@CurrentUser() authUser: AuthUser) {
+    return this.warmupService.runNow(authUser);
+  }
+}

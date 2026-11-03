@@ -3,7 +3,9 @@ import {
   BarChart3,
   ClipboardList,
   ContactRound,
+  Flame,
   FolderKanban,
+  MailCheck,
   History,
   LayoutDashboard,
   Megaphone,
@@ -21,6 +23,8 @@ export interface DashboardNavItem {
 export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { label: 'Dashboard', href: ROUTES.dashboard.root, icon: LayoutDashboard },
   { label: 'Sender Accounts', href: ROUTES.dashboard.senderAccounts, icon: SendHorizontal },
+  { label: 'Email Warm-up', href: ROUTES.dashboard.warmup, icon: Flame },
+  { label: 'Email Verifier', href: ROUTES.dashboard.verify, icon: MailCheck },
   { label: 'Contacts', href: ROUTES.dashboard.contacts, icon: ContactRound },
   { label: 'Segments', href: ROUTES.dashboard.segments, icon: FolderKanban },
   { label: 'Templates', href: ROUTES.dashboard.templates, icon: ClipboardList },

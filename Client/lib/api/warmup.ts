@@ -1,0 +1,79 @@
+import { apiRequest } from '@/lib/api/fetcher';
+
+export interface WarmupSenderStats {
+  totalSent: number;
+  totalReceivedInbox: number;
+  totalRescuedFromSpam: number;
+  totalReplied: number;
+  deliverabilityScore: number;
+  lastCycleAt: string | null;
+  lastScanAt: string | null;
+}
+
+export interface WarmupSender {
+  id: string;
+  name: string;
+  email: string | null;
+  status: string;
+  enabled: boolean;
+  warmupStatus: 'inactive' | 'ramping' | 'active' | 'paused';
+  hasImap: boolean;
+  imapHost: string | null;
+  imapPort: number | null;
+  imapSecure: boolean;
+  imapUser: string | null;
+  startedAt: string | null;
+  rampStartVolume: number;
+  rampIncrementPerDay: number;
+  maxDailyVolume: number;
+  replyRatePercent: number;
+  currentDailyTarget: number;
+  stats: WarmupSenderStats;
+}
+
+export interface WarmupOverview {
+  poolSize: number;
+  enabledCount: number;
+  imapCount: number;
+  cycleIntervalMinutes: number;
+  canRunFullLoop: boolean;
+  senders: WarmupSender[];
+}
+
+export interface UpdateWarmupPayload {
+  enabled?: boolean;
+  rampStartVolume?: number;
+  rampIncrementPerDay?: number;
+  maxDailyVolume?: number;
+  replyRatePercent?: number;
+  imapHost?: string;
+  imapPort?: number;
+  imapSecure?: boolean;
+  imapUser?: string;
+  imapPass?: string;
+}
+
+export async function getWarmupOverview(): Promise<WarmupOverview> {
+  return apiRequest<WarmupOverview>({ method: 'GET', url: '/warmup/overview' });
+}
+
+export async function updateWarmupSender(
+  id: string,
+  payload: UpdateWarmupPayload,
+): Promise<WarmupSender> {
+  return apiRequest<WarmupSender, UpdateWarmupPayload>({
+    method: 'PATCH',
+    url: `/warmup/senders/${id}`,
+    data: payload,
+  });
+}
+
+export async function testWarmupImap(
+  id: string,
+): Promise<{ result: 'passed'; folders: string[]; spamFolder: string | null }> {
+  return apiRequest({ method: 'POST', url: `/warmup/senders/${id}/test-imap` });
+}
+
+export async function runWarmupNow(): Promise<{ sendJobs: number; scanJobs: number }> {
+  return apiRequest({ method: 'POST', url: '/warmup/run-now' });
+}

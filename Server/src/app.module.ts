@@ -5,6 +5,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { CampaignsModule } from './modules/campaigns/campaigns.module';
 import { ContactsModule } from './modules/contacts/contacts.module';
 import { EmailModule } from './modules/email/email.module';
+import { EmailVerificationModule } from './modules/email-verification/email-verification.module';
 import { HistoryModule } from './modules/history/history.module';
 import { ImportsModule } from './modules/imports/imports.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
@@ -17,6 +18,7 @@ import { TemplatesModule } from './modules/templates/templates.module';
 import { TemplateImagesModule } from './modules/template-images/template-images.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
 import { UsersModule } from './modules/users/users.module';
+import { WarmupModule } from './modules/warmup/warmup.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
 import { WorkspacesModule } from './modules/workspaces/workspaces.module';
@@ -33,8 +35,10 @@ import { HealthController } from './health.controller';
     UsersModule,
     WorkspacesModule,
     SenderAccountsModule,
+    WarmupModule,
     SettingsModule,
     ContactsModule,
+    EmailVerificationModule,
     SegmentsModule,
     TemplatesModule,
     TemplateImagesModule,

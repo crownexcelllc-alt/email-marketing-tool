@@ -1,0 +1,299 @@
+'use client';
+
+import { Flame, Inbox, Loader2, Play, Settings2, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import { WarmupConfigDialog } from '@/components/warmup/warmup-config-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { HttpClientError } from '@/lib/api/errors';
+import {
+  getWarmupOverview,
+  runWarmupNow,
+  updateWarmupSender,
+  type WarmupOverview,
+  type WarmupSender,
+} from '@/lib/api/warmup';
+
+function errorMessage(error: unknown): string {
+  if (error instanceof HttpClientError) return error.message;
+  if (error instanceof Error) return error.message;
+  return 'Something went wrong. Please try again.';
+}
+
+const STATUS_STYLES: Record<WarmupSender['warmupStatus'], string> = {
+  inactive: 'border-zinc-700 bg-zinc-800 text-zinc-300',
+  ramping: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+  active: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+  paused: 'border-zinc-600 bg-zinc-800 text-zinc-400',
+};
+
+export default function WarmupPage() {
+  const [overview, setOverview] = useState<WarmupOverview | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRunning, setIsRunning] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [configSender, setConfigSender] = useState<WarmupSender | null>(null);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+
+  const load = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      setOverview(await getWarmupOverview());
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const avgDeliverability = useMemo(() => {
+    const enabled = overview?.senders.filter((s) => s.enabled) ?? [];
+    if (!enabled.length) return null;
+    const sum = enabled.reduce((acc, s) => acc + s.stats.deliverabilityScore, 0);
+    return Math.round(sum / enabled.length);
+  }, [overview]);
+
+  const totalRescued = useMemo(
+    () => overview?.senders.reduce((acc, s) => acc + s.stats.totalRescuedFromSpam, 0) ?? 0,
+    [overview],
+  );
+
+  const handleToggle = async (sender: WarmupSender) => {
+    setTogglingId(sender.id);
+    try {
+      await updateWarmupSender(sender.id, { enabled: !sender.enabled });
+      toast.success(!sender.enabled ? 'Warm-up started.' : 'Warm-up paused.');
+      await load();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleRunNow = async () => {
+    setIsRunning(true);
+    try {
+      const result = await runWarmupNow();
+      toast.success(`Cycle queued: ${result.sendJobs} sends, ${result.scanJobs} inbox scans.`);
+      await load();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  const openConfig = (sender: WarmupSender) => {
+    setConfigSender(sender);
+    setIsDialogOpen(true);
+  };
+
+  return (
+    <section className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-xl font-semibold text-zinc-100">
+            <Flame className="h-5 w-5 text-orange-400" />
+            Email Warm-up
+          </h2>
+          <p className="text-sm text-zinc-400">
+            Build sender reputation so campaigns land in the inbox, not spam. Enabled inboxes email
+            each other on a slowly rising schedule, rescue warm-up mail from spam, and auto-reply.
+          </p>
+        </div>
+        <Button onClick={handleRunNow} disabled={isRunning || !overview?.canRunFullLoop}>
+          {isRunning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+          Run cycle now
+        </Button>
+      </div>
+
+      {!isLoading && overview && !overview.canRunFullLoop && (
+        <Card className="border-amber-500/30 bg-amber-500/5 text-amber-200">
+          <CardContent className="py-3 text-sm">
+            Warm-up needs at least <strong>2 enabled email senders</strong> to exchange mail. Enable
+            two or more inboxes below to start the pool.
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <SummaryCard
+          icon={<Flame className="h-4 w-4 text-orange-400" />}
+          label="Pool size"
+          value={overview ? String(overview.enabledCount) : '—'}
+          hint="enabled inboxes"
+        />
+        <SummaryCard
+          icon={<ShieldCheck className="h-4 w-4 text-emerald-400" />}
+          label="Avg deliverability"
+          value={avgDeliverability === null ? '—' : `${avgDeliverability}%`}
+          hint="inbox vs spam (7d)"
+        />
+        <SummaryCard
+          icon={<Inbox className="h-4 w-4 text-sky-400" />}
+          label="Rescued from spam"
+          value={String(totalRescued)}
+          hint="all time"
+        />
+        <SummaryCard
+          icon={<Settings2 className="h-4 w-4 text-zinc-300" />}
+          label="IMAP connected"
+          value={overview ? `${overview.imapCount}/${overview.senders.length}` : '—'}
+          hint="full-loop ready"
+        />
+      </div>
+
+      <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
+        <CardHeader>
+          <CardTitle className="text-base">Inboxes</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-10 text-zinc-400">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading…
+            </div>
+          ) : !overview || overview.senders.length === 0 ? (
+            <p className="py-10 text-center text-sm text-zinc-400">
+              No email sender accounts yet. Add one under Sender Accounts first.
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow className="border-zinc-800 hover:bg-transparent">
+                  <TableHead className="text-zinc-400">Inbox</TableHead>
+                  <TableHead className="text-zinc-400">Status</TableHead>
+                  <TableHead className="text-zinc-400">Today&apos;s target</TableHead>
+                  <TableHead className="text-zinc-400">Sent</TableHead>
+                  <TableHead className="text-zinc-400">Inbox / Rescued</TableHead>
+                  <TableHead className="text-zinc-400">Score</TableHead>
+                  <TableHead className="text-zinc-400">IMAP</TableHead>
+                  <TableHead className="text-right text-zinc-400">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {overview.senders.map((sender) => (
+                  <TableRow key={sender.id} className="border-zinc-800">
+                    <TableCell>
+                      <div className="font-medium text-zinc-100">{sender.name}</div>
+                      <div className="text-xs text-zinc-500">{sender.email ?? '—'}</div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={STATUS_STYLES[sender.warmupStatus]}>
+                        {sender.warmupStatus}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-zinc-300">
+                      {sender.enabled ? `${sender.currentDailyTarget}/day` : '—'}
+                    </TableCell>
+                    <TableCell className="text-zinc-300">{sender.stats.totalSent}</TableCell>
+                    <TableCell className="text-zinc-300">
+                      {sender.stats.totalReceivedInbox} / {sender.stats.totalRescuedFromSpam}
+                    </TableCell>
+                    <TableCell>
+                      <span
+                        className={
+                          sender.stats.deliverabilityScore >= 80
+                            ? 'text-emerald-400'
+                            : sender.stats.deliverabilityScore >= 50
+                              ? 'text-amber-400'
+                              : 'text-red-400'
+                        }
+                      >
+                        {sender.stats.deliverabilityScore}%
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {sender.hasImap ? (
+                        <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
+                          connected
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-zinc-500">not set</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+                          onClick={() => openConfig(sender)}
+                        >
+                          <Settings2 className="mr-1.5 h-3.5 w-3.5" />
+                          Configure
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={sender.enabled ? 'outline' : 'default'}
+                          className={
+                            sender.enabled
+                              ? 'h-8 border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                              : 'h-8'
+                          }
+                          onClick={() => handleToggle(sender)}
+                          disabled={togglingId === sender.id}
+                        >
+                          {togglingId === sender.id && (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          )}
+                          {sender.enabled ? 'Pause' : 'Start'}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <WarmupConfigDialog
+        sender={configSender}
+        open={isDialogOpen}
+        onOpenChange={setIsDialogOpen}
+        onSaved={load}
+      />
+    </section>
+  );
+}
+
+function SummaryCard({
+  icon,
+  label,
+  value,
+  hint,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  hint: string;
+}) {
+  return (
+    <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
+      <CardContent className="py-4">
+        <div className="flex items-center gap-2 text-xs text-zinc-400">
+          {icon}
+          {label}
+        </div>
+        <div className="mt-1 text-2xl font-semibold text-zinc-100">{value}</div>
+        <div className="text-xs text-zinc-500">{hint}</div>
+      </CardContent>
+    </Card>
+  );
+}

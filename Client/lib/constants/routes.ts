@@ -7,6 +7,8 @@ export const ROUTES = {
   dashboard: {
     root: '/dashboard',
     senderAccounts: '/dashboard/sender-accounts',
+    warmup: '/dashboard/warmup',
+    verify: '/dashboard/verify',
     campaigns: '/dashboard/campaigns',
     contacts: '/dashboard/contacts',
     segments: '/dashboard/segments',
