@@ -415,13 +415,13 @@ export function SenderAccountFormDialog({
                     {...form.register('maxDelaySeconds')}
                   />
                 </div>
-                <div className="col-span-2 rounded border border-zinc-200 dark:border-zinc-800/50 bg-zinc-50 dark:bg-zinc-950/30 p-3 text-xs text-zinc-500 dark:text-zinc-400">
-                  <div className="font-semibold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center gap-1.5">
-                    <Info className="h-3.5 w-3.5 text-yellow-600 dark:text-yellow-500 shrink-0" />
+                <div className="col-span-2 rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-zinc-800">
+                  <div className="mb-1 flex items-center gap-1.5 font-semibold text-zinc-900">
+                    <Info className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                     Google Workspace SMTP Optimization Note
                   </div>
                   System defaults (Min Delay: 50s, Max Delay: 80s, Daily Limit: 275, Hourly Limit: 50) are optimized for Google Workspace accounts to prevent spam flagging. These can be adjusted globally under{' '}
-                  <span className="font-semibold text-zinc-750 dark:text-zinc-300">Settings &rarr; Sending Limits</span>.
+                  <span className="font-semibold text-zinc-900">Settings &rarr; Sending Limits</span>.
                 </div>
 
               </div>

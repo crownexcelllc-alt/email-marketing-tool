@@ -33,6 +33,15 @@ export interface ContactVerificationSummary {
   updated: number;
 }
 
+export interface VerificationHistoryItem {
+  email: string;
+  deliverability: EmailDeliverability;
+  reason: string;
+  score: number;
+  checkCount: number;
+  lastCheckedAt: string;
+}
+
 export async function verifyEmail(email: string): Promise<EmailVerificationResult> {
   return apiRequest<EmailVerificationResult, { email: string }>({
     method: 'POST',
@@ -58,4 +67,12 @@ export async function verifyContacts(payload: {
     url: '/email-verification/verify-contacts',
     data: payload,
   });
+}
+
+export async function getVerificationHistory(): Promise<VerificationHistoryItem[]> {
+  return apiRequest({ method: 'GET', url: '/email-verification/history' });
+}
+
+export async function clearVerificationHistory(): Promise<{ cleared: number }> {
+  return apiRequest({ method: 'DELETE', url: '/email-verification/history' });
 }

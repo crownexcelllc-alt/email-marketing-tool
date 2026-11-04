@@ -1,11 +1,15 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { VerifyContactsDto } from './dto/verify-contacts.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { VerifyEmailsDto } from './dto/verify-emails.dto';
-import { ContactVerificationSummary, EmailVerificationService } from './email-verification.service';
+import {
+  ContactVerificationSummary,
+  EmailVerificationService,
+  VerificationHistoryItem,
+} from './email-verification.service';
 import { EmailVerificationResult } from './types/email-verification.result';
 
 @Controller('email-verification')
@@ -15,14 +19,20 @@ export class EmailVerificationController {
 
   /** Verify a single address and return the full breakdown. */
   @Post('verify')
-  verify(@Body() dto: VerifyEmailDto): Promise<EmailVerificationResult> {
-    return this.service.verify(dto.email);
+  verify(
+    @Body() dto: VerifyEmailDto,
+    @CurrentUser() authUser: AuthUser,
+  ): Promise<EmailVerificationResult> {
+    return this.service.verify(authUser, dto.email);
   }
 
   /** Verify a list of pasted/uploaded addresses. */
   @Post('verify-batch')
-  verifyBatch(@Body() dto: VerifyEmailsDto): Promise<EmailVerificationResult[]> {
-    return this.service.verifyBatch(dto.emails);
+  verifyBatch(
+    @Body() dto: VerifyEmailsDto,
+    @CurrentUser() authUser: AuthUser,
+  ): Promise<EmailVerificationResult[]> {
+    return this.service.verifyBatch(authUser, dto.emails);
   }
 
   /** Verify stored contacts and persist the resulting email status. */
@@ -32,5 +42,17 @@ export class EmailVerificationController {
     @CurrentUser() authUser: AuthUser,
   ): Promise<ContactVerificationSummary> {
     return this.service.verifyContacts(authUser, dto);
+  }
+
+  /** Recent checked addresses for this workspace (newest first). */
+  @Get('history')
+  history(@CurrentUser() authUser: AuthUser): Promise<VerificationHistoryItem[]> {
+    return this.service.listHistory(authUser);
+  }
+
+  /** Clears the workspace's verification history. */
+  @Delete('history')
+  clearHistory(@CurrentUser() authUser: AuthUser): Promise<{ cleared: number }> {
+    return this.service.clearHistory(authUser);
   }
 }

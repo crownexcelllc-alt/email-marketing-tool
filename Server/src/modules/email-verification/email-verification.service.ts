@@ -6,6 +6,10 @@ import { AuthUser } from '../../common/types/auth-user.type';
 import { ContactEmailStatus } from '../contacts/constants/contact.enums';
 import { Contact, ContactDocument } from '../contacts/schemas/contact.schema';
 import { EmailDeliverability } from './constants/email-verification.enums';
+import {
+  EmailVerificationLog,
+  EmailVerificationLogDocument,
+} from './schemas/email-verification-log.schema';
 import { EmailVerifierService } from './email-verifier.service';
 import { EmailVerificationResult } from './types/email-verification.result';
 
@@ -18,6 +22,16 @@ export interface ContactVerificationSummary {
   unknown: number;
   /** Contacts whose stored emailStatus changed as a result. */
   updated: number;
+}
+
+/** One row in the recent-checks history. */
+export interface VerificationHistoryItem {
+  email: string;
+  deliverability: EmailDeliverability;
+  reason: string;
+  score: number;
+  checkCount: number;
+  lastCheckedAt: string;
 }
 
 /**
@@ -45,6 +59,8 @@ export class EmailVerificationService {
     private readonly verifier: EmailVerifierService,
     @InjectModel(Contact.name)
     private readonly contactModel: Model<ContactDocument>,
+    @InjectModel(EmailVerificationLog.name)
+    private readonly logModel: Model<EmailVerificationLogDocument>,
   ) {}
 
   private workspaceObjectId(authUser: AuthUser): Types.ObjectId {
@@ -58,14 +74,106 @@ export class EmailVerificationService {
     return new Types.ObjectId(authUser.workspaceId);
   }
 
-  /** Ad-hoc single-address verification. */
-  verify(email: string): Promise<EmailVerificationResult> {
-    return this.verifier.verifyOne(email);
+  /** Workspace id when present, else null — history is best-effort, never blocks. */
+  private optionalWorkspaceId(authUser: AuthUser): Types.ObjectId | null {
+    return authUser.workspaceId && Types.ObjectId.isValid(authUser.workspaceId)
+      ? new Types.ObjectId(authUser.workspaceId)
+      : null;
   }
 
-  /** Ad-hoc multi-address verification. */
-  verifyBatch(emails: string[]): Promise<EmailVerificationResult[]> {
-    return this.verifier.verifyMany(emails);
+  /** Ad-hoc single-address verification; records the result in history. */
+  async verify(authUser: AuthUser, email: string): Promise<EmailVerificationResult> {
+    const result = await this.verifier.verifyOne(email);
+    await this.recordHistory(authUser, [result]);
+    return result;
+  }
+
+  /** Ad-hoc multi-address verification; records the results in history. */
+  async verifyBatch(authUser: AuthUser, emails: string[]): Promise<EmailVerificationResult[]> {
+    const results = await this.verifier.verifyMany(emails);
+    await this.recordHistory(authUser, results);
+    return results;
+  }
+
+  /** Recent checked addresses, newest first. */
+  async listHistory(authUser: AuthUser, limit = 50): Promise<VerificationHistoryItem[]> {
+    const workspaceId = this.optionalWorkspaceId(authUser);
+    if (!workspaceId) {
+      return [];
+    }
+    const rows = await this.logModel
+      .find({ workspaceId })
+      .sort({ lastCheckedAt: -1 })
+      .limit(Math.max(1, Math.min(limit, 200)))
+      .lean<
+        Array<{
+          email: string;
+          deliverability: EmailDeliverability;
+          reason: string;
+          score: number;
+          checkCount: number;
+          lastCheckedAt: Date;
+        }>
+      >()
+      .exec();
+
+    return rows.map((row) => ({
+      email: row.email,
+      deliverability: row.deliverability,
+      reason: row.reason,
+      score: row.score,
+      checkCount: row.checkCount,
+      lastCheckedAt: new Date(row.lastCheckedAt).toISOString(),
+    }));
+  }
+
+  /** Clears the workspace's verification history. */
+  async clearHistory(authUser: AuthUser): Promise<{ cleared: number }> {
+    const workspaceId = this.workspaceObjectId(authUser);
+    const res = await this.logModel.deleteMany({ workspaceId });
+    return { cleared: res.deletedCount ?? 0 };
+  }
+
+  /** Upserts one history row per address. Never throws into the caller. */
+  private async recordHistory(
+    authUser: AuthUser,
+    results: EmailVerificationResult[],
+  ): Promise<void> {
+    const workspaceId = this.optionalWorkspaceId(authUser);
+    if (!workspaceId || results.length === 0) {
+      return;
+    }
+    const now = new Date();
+    const writes = results
+      .filter((r) => r.email)
+      .map((r) => ({
+        updateOne: {
+          filter: { workspaceId, email: r.email },
+          update: {
+            $set: {
+              deliverability: r.deliverability,
+              reason: r.reason,
+              score: r.score,
+              lastCheckedAt: now,
+            },
+            $inc: { checkCount: 1 },
+          },
+          upsert: true,
+        },
+      }));
+
+    if (writes.length === 0) {
+      return;
+    }
+    try {
+      await this.logModel.bulkWrite(writes, { ordered: false });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to record verification history: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
   }
 
   /**

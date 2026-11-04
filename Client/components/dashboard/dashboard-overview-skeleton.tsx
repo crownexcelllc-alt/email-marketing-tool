@@ -18,10 +18,7 @@ function StatCardSkeleton() {
 export function DashboardOverviewSkeleton() {
   return (
     <section className="space-y-6">
-      <div className="space-y-2">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-4 w-full max-w-xl" />
-      </div>
+      <Skeleton className="h-36 w-full rounded-2xl sm:h-40" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCardSkeleton />

@@ -4,6 +4,7 @@ import { Flame, Inbox, Loader2, Play, Plus, Settings2, ShieldCheck } from 'lucid
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { SenderAccountFormDialog } from '@/components/sender-accounts/sender-account-form-dialog';
+import { StatCard } from '@/components/dashboard/stat-card';
 import { WarmupConfigDialog } from '@/components/warmup/warmup-config-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -127,19 +128,20 @@ export default function WarmupPage() {
 
   return (
     <section className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="flex items-center gap-2 text-xl font-semibold text-zinc-100">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="max-w-xl">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-100">
             <Flame className="h-5 w-5 text-orange-400" />
             Email Warm-up
           </h2>
-          <p className="text-sm text-zinc-400">
+          <p className="mt-0.5 text-xs text-zinc-400">
             Build sender reputation so campaigns land in the inbox, not spam. Enabled inboxes email
             each other on a slowly rising schedule, rescue warm-up mail from spam, and auto-reply.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <Button
+            size="sm"
             variant="outline"
             className="border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
             onClick={() => setIsAddOpen(true)}
@@ -147,46 +149,57 @@ export default function WarmupPage() {
             <Plus className="mr-2 h-4 w-4" />
             Add email
           </Button>
-          <Button onClick={handleRunNow} disabled={isRunning || !overview?.canRunFullLoop}>
-            {isRunning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+          <Button size="sm" onClick={handleRunNow} disabled={isRunning || !overview?.canRunFullLoop}>
+            {isRunning ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Play className="mr-2 h-4 w-4" />
+            )}
             Run cycle now
           </Button>
         </div>
       </div>
 
       {!isLoading && overview && !overview.canRunFullLoop && (
-        <Card className="border-amber-500/30 bg-amber-500/5 text-amber-200">
-          <CardContent className="py-3 text-sm">
-            Warm-up needs at least <strong>2 enabled email senders</strong> to exchange mail. Enable
-            two or more inboxes below to start the pool.
+        <Card className="border-amber-500/40 bg-amber-500/10 text-zinc-900">
+          <CardContent className="flex items-start gap-2 py-3 text-sm text-zinc-900">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+            <span>
+              Warm-up needs at least <strong>2 enabled email senders</strong> to exchange mail.
+              Enable two or more inboxes below to start the pool.
+            </span>
           </CardContent>
         </Card>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard
-          icon={<Flame className="h-4 w-4 text-orange-400" />}
+        <StatCard
+          icon={Flame}
+          accent="amber"
           label="Pool size"
           value={overview ? String(overview.enabledCount) : '—'}
-          hint="enabled inboxes"
+          helper="enabled inboxes"
         />
-        <SummaryCard
-          icon={<ShieldCheck className="h-4 w-4 text-emerald-400" />}
+        <StatCard
+          icon={ShieldCheck}
+          accent="emerald"
           label="Avg deliverability"
           value={avgDeliverability === null ? '—' : `${avgDeliverability}%`}
-          hint="inbox vs spam (7d)"
+          helper="inbox vs spam (7d)"
         />
-        <SummaryCard
-          icon={<Inbox className="h-4 w-4 text-sky-400" />}
+        <StatCard
+          icon={Inbox}
+          accent="sky"
           label="Rescued from spam"
           value={String(totalRescued)}
-          hint="all time"
+          helper="all time"
         />
-        <SummaryCard
-          icon={<Settings2 className="h-4 w-4 text-zinc-300" />}
+        <StatCard
+          icon={Settings2}
+          accent="violet"
           label="IMAP connected"
           value={overview ? `${overview.imapCount}/${overview.senders.length}` : '—'}
-          hint="full-loop ready"
+          helper="full-loop ready"
         />
       </div>
 
@@ -313,30 +326,5 @@ export default function WarmupPage() {
         isSubmitting={isSavingSender}
       />
     </section>
-  );
-}
-
-function SummaryCard({
-  icon,
-  label,
-  value,
-  hint,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  hint: string;
-}) {
-  return (
-    <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
-      <CardContent className="py-4">
-        <div className="flex items-center gap-2 text-xs text-zinc-400">
-          {icon}
-          {label}
-        </div>
-        <div className="mt-1 text-2xl font-semibold text-zinc-100">{value}</div>
-        <div className="text-xs text-zinc-500">{hint}</div>
-      </CardContent>
-    </Card>
   );
 }

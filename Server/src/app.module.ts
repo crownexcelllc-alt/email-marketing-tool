@@ -8,6 +8,7 @@ import { EmailModule } from './modules/email/email.module';
 import { EmailVerificationModule } from './modules/email-verification/email-verification.module';
 import { HistoryModule } from './modules/history/history.module';
 import { ImportsModule } from './modules/imports/imports.module';
+import { InboxModule } from './modules/inbox/inbox.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { QueueModule } from './modules/queue/queue.module';
 import { SegmentsModule } from './modules/segments/segments.module';
@@ -39,6 +40,7 @@ import { HealthController } from './health.controller';
     SettingsModule,
     ContactsModule,
     EmailVerificationModule,
+    InboxModule,
     SegmentsModule,
     TemplatesModule,
     TemplateImagesModule,

@@ -31,17 +31,23 @@ function getChannelIcon(channel: DashboardActivityChannel) {
 export function RecentActivityCard({ items }: RecentActivityCardProps) {
   return (
     <Card className="border-zinc-800 bg-zinc-900/70 text-zinc-100">
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center gap-2 space-y-0">
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-500/10 text-cyan-500">
+          <Sparkles className="h-4 w-4" />
+        </div>
         <CardTitle className="text-base font-semibold text-zinc-100">Recent Activity</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        {items.length === 0 && (
+          <p className="py-6 text-center text-sm text-zinc-500">No recent activity yet.</p>
+        )}
         {items.map((item) => {
           const Icon = getChannelIcon(item.channel);
 
           return (
             <article
               key={item.id}
-              className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-3"
+              className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 transition-colors hover:border-zinc-700"
             >
               <div className="flex items-start justify-between gap-3">
                 <h3 className="text-sm font-medium text-zinc-100">{item.title}</h3>

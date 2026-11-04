@@ -2,22 +2,26 @@
 
 import {
   CheckCircle2,
+  Clock,
+  Database,
   Download,
   FileSpreadsheet,
   HelpCircle,
   Loader2,
-  MailCheck,
+  Mail,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Upload,
-  Users,
   XCircle,
+  Zap,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import {
   Table,
   TableBody,
@@ -28,11 +32,15 @@ import {
 } from '@/components/ui/table';
 import { HttpClientError } from '@/lib/api/errors';
 import {
+  clearVerificationHistory,
+  getVerificationHistory,
   verifyContacts,
+  verifyEmail,
   verifyEmailBatch,
   type ContactVerificationSummary,
   type EmailDeliverability,
   type EmailVerificationResult,
+  type VerificationHistoryItem,
 } from '@/lib/api/email-verification';
 import { extractEmailsFromFile } from '@/lib/utils/email-sheet-parser';
 
@@ -84,11 +92,11 @@ const DOMAIN_OK: { label: string; className: string; icon: typeof CheckCircle2 }
   icon: ShieldCheck,
 };
 
-function resolveVerdict(r: EmailVerificationResult) {
-  if (r.deliverability === 'risky' && r.reason === 'mx_ok_not_probed') {
+function verdictFor(deliverability: EmailDeliverability, reason: string) {
+  if (deliverability === 'risky' && reason === 'mx_ok_not_probed') {
     return DOMAIN_OK;
   }
-  return VERDICT[r.deliverability];
+  return VERDICT[deliverability];
 }
 
 function parseEmails(raw: string): string[] {
@@ -105,14 +113,30 @@ function parseEmails(raw: string): string[] {
   return out;
 }
 
+function timeAgo(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.round(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.round(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
 export default function VerifyPage() {
   const [raw, setRaw] = useState('');
+  const [single, setSingle] = useState('');
   const [results, setResults] = useState<EmailVerificationResult[]>([]);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isSingleChecking, setIsSingleChecking] = useState(false);
   const [isVerifyingContacts, setIsVerifyingContacts] = useState(false);
   const [contactSummary, setContactSummary] = useState<ContactVerificationSummary | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [history, setHistory] = useState<VerificationHistoryItem[]>([]);
+  const [isClearing, setIsClearing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const parsed = useMemo(() => parseEmails(raw), [raw]);
@@ -127,6 +151,18 @@ export default function VerifyPage() {
     return base;
   }, [results]);
 
+  const loadHistory = useCallback(async () => {
+    try {
+      setHistory(await getVerificationHistory());
+    } catch {
+      // History is a convenience — never surface an error for it.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
+
   const handleFile = async (file: File | undefined | null) => {
     if (!file) return;
     setIsParsing(true);
@@ -136,7 +172,6 @@ export default function VerifyPage() {
         toast.error('No email addresses found in that file.');
         return;
       }
-      // Merge with anything already typed, de-duplicated.
       const merged = parseEmails(`${raw}\n${emails.join('\n')}`);
       setRaw(merged.join('\n'));
       toast.success(
@@ -147,6 +182,24 @@ export default function VerifyPage() {
     } finally {
       setIsParsing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleSingleCheck = async () => {
+    const email = single.trim();
+    if (!email) {
+      toast.error('Enter an email address to check.');
+      return;
+    }
+    setIsSingleChecking(true);
+    try {
+      const result = await verifyEmail(email);
+      setResults([result]);
+      await loadHistory();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setIsSingleChecking(false);
     }
   };
 
@@ -171,6 +224,7 @@ export default function VerifyPage() {
         setResults([...collected]);
         setProgress({ done: Math.min(i + CHUNK_SIZE, parsed.length), total: parsed.length });
       }
+      await loadHistory();
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -214,7 +268,7 @@ export default function VerifyPage() {
       setContactSummary(summary);
       toast.success(
         summary.processed === 0
-          ? 'No unverified contacts left to check.'
+          ? 'No unverified contacts left to clean.'
           : `Checked ${summary.processed} contacts — ${summary.updated} statuses updated.`,
       );
     } catch (error) {
@@ -224,31 +278,139 @@ export default function VerifyPage() {
     }
   };
 
+  const handleClearHistory = async () => {
+    setIsClearing(true);
+    try {
+      await clearVerificationHistory();
+      setHistory([]);
+      toast.success('History cleared.');
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setIsClearing(false);
+    }
+  };
+
   return (
     <section className="space-y-5">
-      <div>
-        <h2 className="flex items-center gap-2 text-xl font-semibold text-zinc-100">
-          <MailCheck className="h-5 w-5 text-emerald-400" />
-          Email Verifier
+      {/* Header */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-100">
+          <ShieldCheck className="h-5 w-5 text-emerald-400" />
+          Email Verifier &amp; Fake Email Cleaner
         </h2>
-        <p className="text-sm text-zinc-400">
-          Check that an address really exists before you send, so campaigns don&apos;t bounce and
-          your sender reputation stays clean. We test syntax, the domain&apos;s mail server, and
-          (where reachable) the mailbox itself — without sending any email.
-        </p>
+        <Badge
+          variant="outline"
+          className="gap-1.5 border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          System Active
+        </Badge>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+      {/* Intro / auto-clean */}
+      <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
+        <CardContent className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1.5">
+            <Badge
+              variant="outline"
+              className="gap-1.5 border-sky-500/40 bg-sky-500/10 text-sky-300"
+            >
+              <ShieldCheck className="h-3 w-3" />
+              Anti-Spam &amp; Deliverability Protection
+            </Badge>
+            <h3 className="text-sm font-semibold text-zinc-100">
+              Real-Time Email Verification &amp; Auto-Cleaner
+            </h3>
+            <p className="max-w-2xl text-xs text-zinc-400">
+              Verify addresses before sending. Detect and eliminate fake, disposable/temporary
+              burner accounts (mailinator, tempmail), dead domains and non-existent mailboxes to
+              protect your sender reputation from landing in spam.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            className="shrink-0"
+            onClick={handleVerifyContacts}
+            disabled={isVerifyingContacts}
+          >
+            {isVerifyingContacts ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Database className="mr-2 h-4 w-4" />
+            )}
+            Auto-Clean Fake Emails
+          </Button>
+        </CardContent>
+      </Card>
+
+      {contactSummary && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <Stat label="Checked" value={contactSummary.processed} tone="text-zinc-200" />
+          <Stat label="Updated" value={contactSummary.updated} tone="text-sky-300" />
+          <Stat label="Deliverable" value={contactSummary.deliverable} tone="text-emerald-300" />
+          <Stat label="Undeliverable" value={contactSummary.undeliverable} tone="text-red-300" />
+          <Stat label="Risky" value={contactSummary.risky} tone="text-amber-300" />
+          <Stat label="Unknown" value={contactSummary.unknown} tone="text-zinc-300" />
+        </div>
+      )}
+
+      {/* Single + Bulk */}
+      <div className="grid gap-5 lg:grid-cols-2">
         <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
           <CardHeader>
-            <CardTitle className="text-base">Verify addresses</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Mail className="h-4 w-4 text-emerald-400" />
+              Single Email Check
+            </CardTitle>
+            <p className="text-xs text-zinc-500">Test syntax, disposable domains, and DNS MX records.</p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-400">
+                Recipient Email Address
+              </label>
+              <Input
+                value={single}
+                onChange={(e) => setSingle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleSingleCheck();
+                }}
+                placeholder="e.g. client@company.com or test@mailinator.com"
+                className="border-zinc-800 bg-zinc-950 text-zinc-100"
+              />
+            </div>
+            <Button
+              className="w-full"
+              onClick={handleSingleCheck}
+              disabled={isSingleChecking || !single.trim()}
+            >
+              {isSingleChecking ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="mr-2 h-4 w-4" />
+              )}
+              Verify Deliverability
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <FileSpreadsheet className="h-4 w-4 text-sky-400" />
+              Bulk Email Verification
+            </CardTitle>
+            <p className="text-xs text-zinc-500">
+              Paste up to {MAX_BULK} addresses (commas or new lines), or upload a sheet.
+            </p>
           </CardHeader>
           <CardContent className="space-y-3">
             <textarea
               value={raw}
               onChange={(e) => setRaw(e.target.value)}
-              rows={6}
-              placeholder={'jane@company.com\njohn@domain.com\n…paste one per line, or comma-separated'}
+              rows={5}
+              placeholder={'sales@company.com\nfake@mailinator.com\nhello@gmail.com\ntrash@tempmail.com'}
               className="w-full resize-y rounded-md border border-zinc-800 bg-zinc-950 p-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-zinc-600"
             />
             <input
@@ -258,35 +420,36 @@ export default function VerifyPage() {
               className="hidden"
               onChange={(e) => handleFile(e.target.files?.[0])}
             />
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-3">
-                <Button
-                  variant="outline"
-                  className="border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isParsing || isVerifying}
-                >
-                  {isParsing ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <Upload className="mr-2 h-4 w-4" />
-                  )}
-                  Upload CSV / Excel
-                </Button>
-                <span className={`text-xs ${tooMany ? 'text-red-400' : 'text-zinc-500'}`}>
-                  {parsed.length} unique address{parsed.length === 1 ? '' : 'es'}
-                  {tooMany ? ` — over the ${MAX_BULK} limit` : ''}
-                </span>
-              </div>
-              <Button onClick={handleVerify} disabled={isVerifying || parsed.length === 0 || tooMany}>
-                {isVerifying ? (
+            <div className="flex items-center justify-between gap-2">
+              <Button
+                variant="outline"
+                className="border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isParsing || isVerifying}
+              >
+                {isParsing ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
-                  <MailCheck className="mr-2 h-4 w-4" />
+                  <Upload className="mr-2 h-4 w-4" />
                 )}
-                Verify
+                Upload CSV / Excel
               </Button>
+              <span className={`text-xs ${tooMany ? 'text-red-400' : 'text-zinc-500'}`}>
+                {parsed.length} unique{tooMany ? ` — over ${MAX_BULK}` : ''}
+              </span>
             </div>
+            <Button
+              className="w-full"
+              onClick={handleVerify}
+              disabled={isVerifying || parsed.length === 0 || tooMany}
+            >
+              {isVerifying ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Zap className="mr-2 h-4 w-4" />
+              )}
+              Run Bulk Verification
+            </Button>
             {progress && (
               <div className="space-y-1">
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
@@ -300,58 +463,11 @@ export default function VerifyPage() {
                 </p>
               </div>
             )}
-            <p className="flex items-center gap-1.5 text-xs text-zinc-600">
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              Upload a .csv or .xlsx sheet — we read emails from any column.
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Users className="h-4 w-4 text-sky-400" />
-              Clean your contact list
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm text-zinc-400">
-            <p>
-              Verify every contact that hasn&apos;t been checked yet. Bad addresses are marked{' '}
-              <span className="text-red-300">invalid</span> and good ones{' '}
-              <span className="text-emerald-300">valid</span>, so campaigns skip the ones that would
-              bounce.
-            </p>
-            <Button
-              variant="outline"
-              className="border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
-              onClick={handleVerifyContacts}
-              disabled={isVerifyingContacts}
-            >
-              {isVerifyingContacts ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Users className="mr-2 h-4 w-4" />
-              )}
-              Verify unchecked contacts
-            </Button>
-            {contactSummary && (
-              <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
-                <Stat label="Checked" value={contactSummary.processed} tone="text-zinc-200" />
-                <Stat label="Updated" value={contactSummary.updated} tone="text-sky-300" />
-                <Stat label="Deliverable" value={contactSummary.deliverable} tone="text-emerald-300" />
-                <Stat
-                  label="Undeliverable"
-                  value={contactSummary.undeliverable}
-                  tone="text-red-300"
-                />
-                <Stat label="Risky" value={contactSummary.risky} tone="text-amber-300" />
-                <Stat label="Unknown" value={contactSummary.unknown} tone="text-zinc-300" />
-              </div>
-            )}
           </CardContent>
         </Card>
       </div>
 
+      {/* Results */}
       {results.length > 0 && (
         <>
           <div className="flex flex-wrap gap-2">
@@ -399,7 +515,7 @@ export default function VerifyPage() {
                 </TableHeader>
                 <TableBody>
                   {results.map((r) => {
-                    const verdict = resolveVerdict(r);
+                    const verdict = verdictFor(r.deliverability, r.reason);
                     const Icon = verdict.icon;
                     return (
                       <TableRow key={r.input} className="border-zinc-800 align-top">
@@ -411,17 +527,7 @@ export default function VerifyPage() {
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          <span
-                            className={
-                              r.score >= 80
-                                ? 'text-emerald-400'
-                                : r.score >= 50
-                                  ? 'text-amber-400'
-                                  : 'text-red-400'
-                            }
-                          >
-                            {r.score}
-                          </span>
+                          <ScoreText score={r.score} />
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-1">
@@ -443,14 +549,87 @@ export default function VerifyPage() {
           </Card>
         </>
       )}
+
+      {/* Recent history */}
+      {history.length > 0 && (
+        <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Clock className="h-4 w-4 text-zinc-400" />
+              Recent Checks
+            </CardTitle>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+              onClick={handleClearHistory}
+              disabled={isClearing}
+            >
+              {isClearing ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              Clear
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow className="border-zinc-800 hover:bg-transparent">
+                  <TableHead className="text-zinc-400">Email</TableHead>
+                  <TableHead className="text-zinc-400">Verdict</TableHead>
+                  <TableHead className="text-zinc-400">Score</TableHead>
+                  <TableHead className="text-zinc-400">Checks</TableHead>
+                  <TableHead className="text-zinc-400">Last checked</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {history.map((h) => {
+                  const verdict = verdictFor(h.deliverability, h.reason);
+                  const Icon = verdict.icon;
+                  return (
+                    <TableRow key={h.email} className="border-zinc-800">
+                      <TableCell className="font-medium text-zinc-100">{h.email}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className={`gap-1 ${verdict.className}`}>
+                          <Icon className="h-3 w-3" />
+                          {verdict.label}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <ScoreText score={h.score} />
+                      </TableCell>
+                      <TableCell className="text-zinc-400">{h.checkCount}×</TableCell>
+                      <TableCell className="text-zinc-400">{timeAgo(h.lastCheckedAt)}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
     </section>
+  );
+}
+
+function ScoreText({ score }: { score: number }) {
+  return (
+    <span
+      className={
+        score >= 80 ? 'text-emerald-400' : score >= 50 ? 'text-amber-400' : 'text-red-400'
+      }
+    >
+      {score}
+    </span>
   );
 }
 
 function Stat({ label, value, tone }: { label: string; value: number; tone: string }) {
   return (
     <div className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5">
-      <div className="text-zinc-500">{label}</div>
+      <div className="text-xs text-zinc-500">{label}</div>
       <div className={`text-base font-semibold ${tone}`}>{value}</div>
     </div>
   );

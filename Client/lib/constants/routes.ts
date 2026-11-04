@@ -9,6 +9,7 @@ export const ROUTES = {
     senderAccounts: '/dashboard/sender-accounts',
     warmup: '/dashboard/warmup',
     verify: '/dashboard/verify',
+    inbox: '/dashboard/inbox',
     campaigns: '/dashboard/campaigns',
     contacts: '/dashboard/contacts',
     segments: '/dashboard/segments',

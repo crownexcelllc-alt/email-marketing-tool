@@ -1,0 +1,44 @@
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AuthUser } from '../../common/types/auth-user.type';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { ListThreadsDto } from './dto/list-threads.dto';
+import { ReplyDto } from './dto/reply.dto';
+import { SuggestReplyDto } from './dto/suggest-reply.dto';
+import { InboxService } from './inbox.service';
+
+@Controller('inbox')
+@UseGuards(JwtAuthGuard)
+export class InboxController {
+  constructor(private readonly inboxService: InboxService) {}
+
+  @Get('ai-status')
+  aiStatus() {
+    return this.inboxService.aiStatus();
+  }
+
+  @Get('threads')
+  listThreads(@CurrentUser() authUser: AuthUser, @Query() query: ListThreadsDto) {
+    return this.inboxService.listThreads(authUser, query);
+  }
+
+  @Get('threads/:id')
+  getThread(@CurrentUser() authUser: AuthUser, @Param('id') id: string) {
+    return this.inboxService.getThread(authUser, id);
+  }
+
+  @Post('sync')
+  sync(@CurrentUser() authUser: AuthUser) {
+    return this.inboxService.syncReplies(authUser);
+  }
+
+  @Post('reply')
+  reply(@CurrentUser() authUser: AuthUser, @Body() dto: ReplyDto) {
+    return this.inboxService.sendReply(authUser, dto);
+  }
+
+  @Post('suggest-reply')
+  suggestReply(@CurrentUser() authUser: AuthUser, @Body() dto: SuggestReplyDto) {
+    return this.inboxService.suggestReply(authUser, dto);
+  }
+}
