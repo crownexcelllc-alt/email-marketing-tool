@@ -2,59 +2,95 @@
 
 import {
   CheckCircle2,
-  XCircle,
-  SkipForward,
-  AlertTriangle,
-  FileWarning,
-  Loader2,
   ChevronDown,
-  ChevronUp,
   ChevronsUpDown,
+  ChevronUp,
+  Copy,
+  FileSpreadsheet,
+  FileWarning,
+  List,
+  Loader2,
+  Sparkles,
+  X,
+  XCircle,
+  type LucideIcon,
 } from 'lucide-react';
-import { useState, useMemo } from 'react';
-import type { CsvPreviewResult, ParsedPreviewRow, PreviewRowStatus } from '@/lib/utils/csv-preview-parser';
+import { useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import type {
+  CsvPreviewResult,
+  ParsedPreviewRow,
+  PreviewRowStatus,
+} from '@/lib/utils/csv-preview-parser';
 
 // ---------------------------------------------------------------------------
-// Types
+// Visual accents (tints pass through the light-mode remap untouched)
 // ---------------------------------------------------------------------------
-type FilterStatus = PreviewRowStatus | 'all' | 'ready_to_import';
+type Accent = 'zinc' | 'emerald' | 'amber' | 'sky' | 'rose' | 'violet';
 
-interface StatCard {
-  id: FilterStatus;
-  label: string;
-  count: number;
-  icon: React.ReactNode;
-  color: string;
-  bgColor: string;
-  borderColor: string;
-  activeBg: string;
-  badgeText?: string;
-}
+const ACCENTS: Record<Accent, { chip: string; ring: string; tint: string }> = {
+  zinc: { chip: 'bg-zinc-500/10 text-zinc-600', ring: 'ring-zinc-400', tint: 'bg-zinc-500/5' },
+  emerald: {
+    chip: 'bg-emerald-500/10 text-emerald-600',
+    ring: 'ring-emerald-400',
+    tint: 'bg-emerald-500/5',
+  },
+  amber: { chip: 'bg-amber-500/10 text-amber-600', ring: 'ring-amber-400', tint: 'bg-amber-500/5' },
+  sky: { chip: 'bg-sky-500/10 text-sky-600', ring: 'ring-sky-400', tint: 'bg-sky-500/5' },
+  rose: { chip: 'bg-rose-500/10 text-rose-600', ring: 'ring-rose-400', tint: 'bg-rose-500/5' },
+  violet: {
+    chip: 'bg-violet-500/10 text-violet-600',
+    ring: 'ring-violet-400',
+    tint: 'bg-violet-500/5',
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Status badge
-// High contrast for Light Theme
 // ---------------------------------------------------------------------------
-const STATUS_META: Record<PreviewRowStatus, { label: string; color: string }> = {
-  valid:          { label: 'Valid',          color: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-  missing_fields: { label: 'Missing Fields', color: 'text-amber-700 bg-amber-50 border-amber-200' },
-  skipped:        { label: 'Skipped',        color: 'text-zinc-600 bg-zinc-50 border-zinc-200' },
-  duplicate:      { label: 'Skipped (Duplicates)', color: 'text-blue-700 bg-blue-50 border-blue-200' },
-  rejected:       { label: 'Rejected',       color: 'text-rose-700 bg-rose-50 border-rose-200' },
+const STATUS_META: Record<PreviewRowStatus, { label: string; cls: string }> = {
+  valid: { label: 'Valid', cls: 'border-emerald-200 bg-emerald-500/10 text-emerald-700' },
+  missing_fields: {
+    label: 'Missing fields',
+    cls: 'border-amber-200 bg-amber-500/10 text-amber-700',
+  },
+  skipped: { label: 'Skipped', cls: 'border-zinc-200 bg-zinc-500/10 text-zinc-600' },
+  duplicate: { label: 'Duplicate', cls: 'border-sky-200 bg-sky-500/10 text-sky-700' },
+  rejected: { label: 'Rejected', cls: 'border-rose-200 bg-rose-500/10 text-rose-700' },
 };
 
 function StatusBadge({ status }: { status: PreviewRowStatus }) {
   const meta = STATUS_META[status];
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-black uppercase tracking-tight shadow-sm ${meta.color}`}>
+    <span
+      className={cn(
+        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+        meta.cls,
+      )}
+    >
       {meta.label}
     </span>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Props
+// Types
 // ---------------------------------------------------------------------------
+type FilterStatus = PreviewRowStatus | 'all' | 'ready_to_import';
+type SortKey = 'rowNumber' | 'name' | 'email' | 'phone' | 'company' | 'category' | 'status';
+type SortDir = 'asc' | 'desc';
+
+interface StatTile {
+  id: FilterStatus;
+  label: string;
+  count: number;
+  icon: LucideIcon;
+  accent: Accent;
+}
+
 interface CsvPreviewDashboardProps {
   fileName: string;
   result: CsvPreviewResult;
@@ -64,19 +100,14 @@ interface CsvPreviewDashboardProps {
   onCancel: () => void;
 }
 
-// ---------------------------------------------------------------------------
-// Sort
-// ---------------------------------------------------------------------------
-type SortKey = 'rowNumber' | 'name' | 'email' | 'phone' | 'company' | 'category' | 'status';
-type SortDir = 'asc' | 'desc';
-
 function sortRows(rows: ParsedPreviewRow[], key: SortKey, dir: SortDir): ParsedPreviewRow[] {
   return [...rows].sort((a, b) => {
-    const av = String(a[key] ?? '');
-    const bv = String(b[key] ?? '');
-    const cmp = key === 'rowNumber'
-      ? (a.rowNumber - b.rowNumber)
-      : av.localeCompare(bv, undefined, { sensitivity: 'base' });
+    const cmp =
+      key === 'rowNumber'
+        ? a.rowNumber - b.rowNumber
+        : String(a[key] ?? '').localeCompare(String(b[key] ?? ''), undefined, {
+            sensitivity: 'base',
+          });
     return dir === 'asc' ? cmp : -cmp;
   });
 }
@@ -96,78 +127,38 @@ export function CsvPreviewDashboard({
   const [page, setPage] = useState(1);
   const [sortKey, setSortKey] = useState<SortKey>('rowNumber');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [importName, setImportName] = useState(fileName);
   const PAGE_SIZE = 20;
 
-  const [selectedCategory, setSelectedCategory] = useState<string>('');
-  const [importName, setImportName] = useState<string>(fileName);
+  const importableCount = result.counts.valid + result.counts.missing_fields;
 
-  // Stat cards with high-contrast colors
-  const cards: StatCard[] = [
-    {
-      id: 'all',
-      label: 'Total Rows',
-      count: result.total,
-      icon: <Loader2 className="h-5 w-5" />,
-      color: 'text-blue-600',
-      bgColor: 'bg-blue-50',
-      borderColor: 'border-blue-200',
-      activeBg: 'bg-blue-100 border-blue-400',
-    },
-    {
-      id: 'valid',
-      label: 'Valid',
-      count: result.counts.valid,
-      icon: <CheckCircle2 className="h-5 w-5" />,
-      color: 'text-emerald-600',
-      bgColor: 'bg-emerald-50',
-      borderColor: 'border-emerald-200',
-      activeBg: 'bg-emerald-100 border-emerald-400',
-    },
+  const tiles: StatTile[] = [
+    { id: 'all', label: 'Total rows', count: result.total, icon: List, accent: 'zinc' },
+    { id: 'valid', label: 'Valid', count: result.counts.valid, icon: CheckCircle2, accent: 'emerald' },
     {
       id: 'missing_fields',
-      label: 'Missing Fields',
+      label: 'Missing fields',
       count: result.counts.missing_fields,
-      icon: <FileWarning className="h-5 w-5" />,
-      color: 'text-amber-600',
-      bgColor: 'bg-amber-50',
-      borderColor: 'border-amber-200',
-      activeBg: 'bg-amber-100 border-amber-400',
+      icon: FileWarning,
+      accent: 'amber',
     },
     {
       id: 'duplicate',
-      label: 'Skipped (Duplicates)',
+      label: 'Duplicates',
       count: result.counts.duplicate,
-      icon: <SkipForward className="h-5 w-5" />,
-      color: 'text-blue-600',
-      bgColor: 'bg-blue-50',
-      borderColor: 'border-blue-200',
-      activeBg: 'bg-blue-100 border-blue-400',
-      badgeText: result.counts.duplicate > 0 ? 'View Details' : undefined,
+      icon: Copy,
+      accent: 'sky',
     },
-    {
-      id: 'rejected',
-      label: 'Rejected',
-      count: result.counts.rejected,
-      icon: <XCircle className="h-5 w-5" />,
-      color: 'text-rose-600',
-      bgColor: 'bg-rose-50',
-      borderColor: 'border-rose-200',
-      activeBg: 'bg-rose-100 border-rose-400',
-      badgeText: result.counts.rejected > 0 ? 'View Details' : undefined,
-    },
+    { id: 'rejected', label: 'Rejected', count: result.counts.rejected, icon: XCircle, accent: 'rose' },
     {
       id: 'ready_to_import',
-      label: 'Ready to Import',
-      count: result.counts.valid + result.counts.missing_fields,
-      icon: <CheckCircle2 className="h-5 w-5" />,
-      color: 'text-violet-600',
-      bgColor: 'bg-violet-50',
-      borderColor: 'border-violet-200',
-      activeBg: 'bg-violet-100 border-violet-400',
+      label: 'Ready to import',
+      count: importableCount,
+      icon: Sparkles,
+      accent: 'violet',
     },
   ];
-
-  const pendingCount = result.counts.valid + result.counts.missing_fields;
 
   const filteredRows = useMemo(() => {
     const base =
@@ -198,274 +189,243 @@ export function CsvPreviewDashboard({
   };
 
   const SortIcon = ({ col }: { col: SortKey }) => {
-    if (sortKey !== col) return <ChevronsUpDown className="ml-1 inline h-3 w-3 opacity-30" />;
-    return sortDir === 'asc'
-      ? <ChevronUp className="ml-1 inline h-3 w-3 text-blue-600 stroke-[3px]" />
-      : <ChevronDown className="ml-1 inline h-3 w-3 text-blue-600 stroke-[3px]" />;
+    if (sortKey !== col) return <ChevronsUpDown className="ml-1 inline h-3 w-3 opacity-40" />;
+    return sortDir === 'asc' ? (
+      <ChevronUp className="ml-1 inline h-3 w-3 text-zinc-600" />
+    ) : (
+      <ChevronDown className="ml-1 inline h-3 w-3 text-zinc-600" />
+    );
   };
 
-  const importableCount = result.counts.valid + result.counts.missing_fields;
+  const activeLabel =
+    activeFilter === 'all'
+      ? 'All rows'
+      : (tiles.find((t) => t.id === activeFilter)?.label ?? 'Rows');
 
   return (
-    <div className="flex flex-col gap-6">
-
-      {/* ── Action bar ── */}
-      <div className="relative z-20 flex flex-col gap-4 rounded-3xl border border-zinc-800 bg-zinc-900 px-8 py-5 shadow-sm mb-2">
-
-        {/* TOP ROW — text info inline */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          <span className="text-xs font-black text-zinc-500 uppercase tracking-widest whitespace-nowrap">
-            Step 2: Review &amp; Commit
-          </span>
-          <span className="h-4 w-px bg-zinc-700 hidden sm:block" />
-          <span className="text-sm font-black text-zinc-100 tracking-tight whitespace-nowrap">
-            Ready to import{' '}
-            <span className="text-emerald-400">{importableCount}</span> contacts
-          </span>
-          <span className="h-4 w-px bg-zinc-700 hidden sm:block" />
-          <span className="text-xs font-bold text-zinc-500 uppercase tracking-widest">
-            {result.counts.skipped > 0 && `${result.counts.skipped} empty rows skipped · `}
-            {result.counts.duplicate > 0 && `${result.counts.duplicate} duplicate rows skipped · `}
-            {result.counts.rejected > 0 && `${result.counts.rejected} rejected rows skipped`}
-            {result.counts.skipped === 0 && result.counts.duplicate === 0 && result.counts.rejected === 0 && 'All detected rows will be imported.'}
-          </span>
-        </div>
-
-        {/* BOTTOM ROW — all controls inline */}
-        <div className="flex flex-wrap items-start gap-4">
-          {/* Import name input */}
-          <div className="flex flex-col gap-1 min-w-[200px] flex-1 sm:flex-none sm:w-56">
-            <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest leading-none">
-              Import Name <span className="text-rose-400">*</span>
-            </label>
-            <input
-              type="text"
-              value={importName}
-              onChange={(e) => setImportName(e.target.value)}
-              disabled={isImporting}
-              placeholder="e.g. January Leads"
-              className="h-10 rounded-xl border border-zinc-700 bg-zinc-950 px-3 text-xs font-bold text-zinc-200 placeholder-zinc-600 focus:border-zinc-500 focus:outline-none w-full disabled:opacity-50"
-            />
-            <span className="text-[9px] text-zinc-600 uppercase tracking-wider">Group &amp; find contacts later</span>
+    <div className="flex flex-col gap-5">
+      {/* ── Review & import ── */}
+      <Card>
+        <CardHeader className="pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">Review &amp; import</CardTitle>
+              <p className="mt-1 text-sm text-zinc-600">
+                Reviewed locally — nothing is saved until you press{' '}
+                <span className="font-medium text-zinc-900">Start import</span>.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-600">
+              <FileSpreadsheet className="h-3.5 w-3.5 text-zinc-500" />
+              <span className="max-w-[200px] truncate text-zinc-900">{fileName}</span>
+            </span>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {/* summary line */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-600">
+            <span>
+              <span className="font-semibold text-zinc-900">{result.total}</span> total rows
+            </span>
+            <span className="text-zinc-300">•</span>
+            <span>
+              <span className="font-semibold text-emerald-600">{importableCount}</span> will be
+              imported
+            </span>
+            {result.counts.duplicate > 0 && (
+              <>
+                <span className="text-zinc-300">•</span>
+                <span>{result.counts.duplicate} duplicates skipped</span>
+              </>
+            )}
+            {result.counts.rejected > 0 && (
+              <>
+                <span className="text-zinc-300">•</span>
+                <span>{result.counts.rejected} rejected</span>
+              </>
+            )}
           </div>
 
-          {/* Category selection */}
-          <div className="flex flex-col gap-1 min-w-[160px] flex-1 sm:flex-none sm:w-48">
-            <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest leading-none">
-              Category
-            </label>
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              disabled={isImporting}
-              className="h-10 rounded-xl border border-zinc-700 bg-zinc-950 px-3 text-xs font-bold text-zinc-200 focus:border-zinc-500 focus:ring-0 w-full disabled:opacity-50"
-            >
-              <option value="">No Category</option>
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* form row */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+            <div className="flex-1 space-y-1.5">
+              <label className="text-xs font-medium text-zinc-600">
+                Import name <span className="text-rose-500">*</span>
+              </label>
+              <Input
+                value={importName}
+                onChange={(e) => setImportName(e.target.value)}
+                disabled={isImporting}
+                placeholder="e.g. January Leads"
+              />
+              <p className="text-xs text-muted-foreground">
+                Used to group &amp; find these contacts later.
+              </p>
+            </div>
 
-          {/* Action buttons */}
-          <div className="flex items-center gap-3 ml-auto mt-[14px]">
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={isImporting}
-              className="h-10 rounded-xl border border-zinc-700 bg-transparent px-5 text-sm font-black text-zinc-300 transition hover:bg-zinc-800 hover:text-white hover:border-zinc-500 disabled:opacity-30 whitespace-nowrap"
-            >
-              ✕ Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => onStartImport(selectedCategory || undefined, importName.trim() || fileName)}
-              disabled={isImporting || importableCount === 0}
-              className="flex h-10 items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-7 text-sm font-black text-white transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 shadow-sm whitespace-nowrap"
-            >
-              {isImporting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  IMPORTING...
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  START IMPORT
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
+            <div className="space-y-1.5 sm:w-52">
+              <label className="text-xs font-medium text-zinc-600">Category</label>
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                disabled={isImporting}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <option value="">No category</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-      {/* ── File info banner ── */}
-      <div className="flex flex-col gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-6 py-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-base font-black text-blue-900 tracking-tight uppercase">
-            Import Preview
-          </p>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold text-zinc-600">
-            <span className="flex items-center gap-1.5">
-              File: <span className="text-zinc-900">{fileName}</span>
-            </span>
-            <span className="h-1 w-1 rounded-full bg-zinc-300" />
-            <span><span className="text-zinc-900">{result.total}</span> total rows</span>
-            <span className="h-1 w-1 rounded-full bg-zinc-300" />
-            <span className="text-emerald-700 font-black tracking-tight underline underline-offset-2 decoration-emerald-200">{importableCount} will be imported</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={onCancel} disabled={isImporting}>
+                <X className="mr-1.5 h-4 w-4" />
+                Cancel
+              </Button>
+              <Button
+                onClick={() =>
+                  onStartImport(selectedCategory || undefined, importName.trim() || fileName)
+                }
+                disabled={isImporting || importableCount === 0}
+                className="bg-emerald-600 text-white hover:bg-emerald-500"
+              >
+                {isImporting ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    Importing…
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                    Start import
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          {result.counts.duplicate > 0 && (
-            <span className="flex items-center gap-1.5 rounded-full bg-blue-100 px-3.5 py-1.5 text-xs font-black text-blue-700 shadow-sm">
-              <SkipForward className="h-3.5 w-3.5" />
-              {result.counts.duplicate} DUPLICATES
-            </span>
-          )}
-          {result.counts.rejected > 0 && (
-            <span className="flex items-center gap-1.5 rounded-full bg-rose-100 px-3.5 py-1.5 text-xs font-black text-rose-700 shadow-sm">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              {result.counts.rejected} REJECTED
-            </span>
-          )}
-          {result.counts.missing_fields > 0 && (
-            <span className="flex items-center gap-1.5 rounded-full bg-amber-100 px-3.5 py-1.5 text-xs font-black text-amber-700 shadow-sm">
-              <FileWarning className="h-3.5 w-3.5" />
-              {result.counts.missing_fields} MISSING FIELDS
-            </span>
-          )}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
-      {/* ── Stat cards ── */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {cards.map((card) => {
-          const isActive = activeFilter === card.id;
+      {/* ── Stat tiles (click to filter) ── */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        {tiles.map((tile) => {
+          const isActive = activeFilter === tile.id;
+          const a = ACCENTS[tile.accent];
+          const Icon = tile.icon;
           return (
             <button
-              key={card.id}
-              onClick={() => handleCardClick(card.id)}
-              className={[
-                'group relative flex flex-col gap-3 rounded-2xl border p-5 text-left transition-all duration-300',
-                'hover:shadow-xl hover:-translate-y-1 focus:outline-none focus:ring-4 focus:ring-blue-500/10',
+              key={tile.id}
+              type="button"
+              onClick={() => handleCardClick(tile.id)}
+              className={cn(
+                'group flex items-center gap-3 rounded-xl border p-4 text-left transition-all',
                 isActive
-                  ? `${card.activeBg} shadow-lg ring-2 ring-blue-500/20`
-                  : `bg-white ${card.borderColor} hover:${card.activeBg} shadow-sm`,
-              ].join(' ')}
-            >
-              <div className={`${card.color} transition-transform duration-300 group-hover:scale-110`}>
-                {card.icon}
-              </div>
-              <div>
-                <p className={`text-3xl font-black tabular-nums leading-none ${card.color}`}>
-                  {card.count.toLocaleString()}
-                </p>
-                <p className="mt-2 text-[11px] font-bold text-zinc-500 uppercase tracking-widest leading-none">
-                  {card.label}
-                </p>
-              </div>
-              {card.badgeText && (
-                <span className={`mt-auto self-start rounded-full border px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${card.borderColor} ${card.color} bg-white/50 backdrop-blur-sm`}>
-                  {card.badgeText}
-                </span>
+                  ? cn('border-transparent ring-2', a.ring, a.tint)
+                  : 'border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50',
               )}
+            >
+              <span
+                className={cn(
+                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-transform group-hover:scale-105',
+                  a.chip,
+                )}
+              >
+                <Icon className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-2xl font-semibold leading-none tabular-nums text-zinc-900">
+                  {tile.count.toLocaleString()}
+                </p>
+                <p className="mt-1 truncate text-xs text-zinc-600">{tile.label}</p>
+              </div>
             </button>
           );
         })}
-
       </div>
 
-      {/* ── Filter label ── */}
-      <div className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-black text-zinc-800 uppercase tracking-tight">
-            {activeFilter === 'all' ? 'All Preview Rows' : cards.find(c => c.id === activeFilter)?.label ?? activeFilter}
-          </span>
-          <span className="rounded-full bg-zinc-800 px-3 py-1 text-[10px] font-black text-white uppercase tracking-wider">
-            {filteredRows.length} ROWS
-          </span>
+      {/* ── Rows table ── */}
+      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium text-zinc-900">{activeLabel}</span>
+            <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
+              {filteredRows.length}
+            </span>
+          </div>
+          {activeFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => handleCardClick('all')}
+              className="text-xs font-medium text-sky-600 hover:text-sky-700"
+            >
+              Show all rows
+            </button>
+          )}
         </div>
-        {activeFilter !== 'all' && (
-          <button
-            onClick={() => handleCardClick('all')}
-            className="text-xs font-bold text-blue-600 hover:text-blue-700 underline underline-offset-4 decoration-blue-200"
-          >
-            Show all rows
-          </button>
-        )}
-      </div>
 
-      {/* ── Table ── */}
-      <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-zinc-900 bg-zinc-800">
-                {([
-                  { key: 'rowNumber', label: 'Row' },
-                  { key: 'name',      label: 'Name' },
-                  { key: 'email',     label: 'Email' },
-                  { key: 'phone',     label: 'Phone' },
-                  { key: 'company',   label: 'Company' },
-                  { key: 'category',  label: 'Category' },
-                  { key: 'status',    label: 'Status' },
-                ] as { key: SortKey; label: string }[]).map(({ key, label }) => (
+              <tr className="border-b border-zinc-200 bg-zinc-50">
+                {(
+                  [
+                    { key: 'rowNumber', label: 'Row' },
+                    { key: 'name', label: 'Name' },
+                    { key: 'email', label: 'Email' },
+                    { key: 'phone', label: 'Phone' },
+                    { key: 'company', label: 'Company' },
+                    { key: 'category', label: 'Category' },
+                    { key: 'status', label: 'Status' },
+                  ] as { key: SortKey; label: string }[]
+                ).map(({ key, label }) => (
                   <th
                     key={key}
-                    className="cursor-pointer select-none whitespace-nowrap px-5 py-4 text-left text-[11px] font-bold uppercase tracking-[0.15em] text-zinc-400 hover:text-white transition-colors"
+                    className="cursor-pointer select-none whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-zinc-600 transition-colors hover:text-zinc-900"
                     onClick={() => handleSort(key)}
                   >
                     {label}
                     <SortIcon col={key} />
                   </th>
                 ))}
-                <th className="px-5 py-4 text-left text-[11px] font-bold uppercase tracking-[0.15em] text-zinc-400">
-                  Reason
-                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-zinc-600">Reason</th>
               </tr>
             </thead>
             <tbody>
               {pagedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-24 text-center text-sm font-bold text-zinc-400 uppercase italic tracking-widest">
+                  <td colSpan={8} className="py-16 text-center text-sm text-zinc-500">
                     No rows match this filter.
                   </td>
                 </tr>
               ) : (
-                pagedRows.map((row, idx) => (
+                pagedRows.map((row) => (
                   <tr
                     key={row.rowNumber}
-                    className={[
-                      'border-b border-zinc-100 transition-colors hover:bg-zinc-50',
-                      idx % 2 !== 0 ? 'bg-zinc-50/30' : 'bg-white',
-                    ].join(' ')}
+                    className="border-b border-zinc-100 transition-colors last:border-0 hover:bg-zinc-50"
                   >
-                    <td className="px-5 py-4 text-[12px] font-bold tabular-nums text-zinc-400">
-                      #{row.rowNumber}
+                    <td className="px-4 py-3 tabular-nums text-zinc-500">#{row.rowNumber}</td>
+                    <td className="max-w-[160px] truncate px-4 py-3 font-medium text-zinc-900">
+                      {row.name || <span className="text-zinc-400">—</span>}
                     </td>
-                    <td className="max-w-[160px] truncate px-5 py-4 font-black text-zinc-900">
-                      {row.name || <span className="text-zinc-300">—</span>}
+                    <td className="max-w-[200px] truncate px-4 py-3 text-zinc-700">
+                      {row.email || <span className="text-zinc-400">—</span>}
                     </td>
-                    <td className="max-w-[180px] truncate px-5 py-4 font-bold text-zinc-700">
-                      {row.email || <span className="text-zinc-300">—</span>}
+                    <td className="whitespace-nowrap px-4 py-3 text-zinc-700">
+                      {row.phone || <span className="text-zinc-400">—</span>}
                     </td>
-                    <td className="whitespace-nowrap px-5 py-4 font-bold text-zinc-700">
-                      {row.phone || <span className="text-zinc-300">—</span>}
+                    <td className="max-w-[140px] truncate px-4 py-3 text-zinc-600">
+                      {row.company || <span className="text-zinc-400">—</span>}
                     </td>
-                    <td className="max-w-[140px] truncate px-5 py-4 font-bold text-zinc-600">
-                      {row.company || <span className="text-zinc-300">—</span>}
+                    <td className="max-w-[120px] truncate px-4 py-3 text-zinc-600">
+                      {row.category || <span className="text-zinc-400">—</span>}
                     </td>
-                    <td className="max-w-[120px] truncate px-5 py-4 font-bold text-zinc-600">
-                      {row.category || <span className="text-zinc-300">—</span>}
-                    </td>
-                    <td className="px-5 py-4">
+                    <td className="px-4 py-3">
                       <StatusBadge status={row.status} />
                     </td>
-                    <td className="max-w-[220px] px-5 py-4 text-xs font-bold text-zinc-500 italic">
-                      {row.reason}
-                    </td>
+                    <td className="max-w-[220px] px-4 py-3 text-xs text-zinc-500">{row.reason}</td>
                   </tr>
                 ))
               )}
@@ -473,32 +433,32 @@ export function CsvPreviewDashboard({
           </table>
         </div>
 
-        {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-zinc-100 px-6 py-4 bg-zinc-50/50">
-            <p className="text-xs font-bold text-zinc-500 uppercase tracking-widest">
+          <div className="flex items-center justify-between border-t border-zinc-200 bg-zinc-50/60 px-4 py-3">
+            <p className="text-xs text-zinc-600">
               Page {page} of {totalPages} · {filteredRows.length} rows
             </p>
             <div className="flex gap-2">
-              <button
-                disabled={page <= 1}
+              <Button
+                variant="outline"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="rounded-xl border border-zinc-200 bg-white px-5 py-2 text-xs font-black text-zinc-700 transition hover:bg-zinc-100 hover:border-zinc-300 shadow-sm disabled:cursor-not-allowed disabled:opacity-30"
+                disabled={page <= 1}
+                className="h-8 px-3 text-xs"
               >
-                PREVIOUS
-              </button>
-              <button
-                disabled={page >= totalPages}
+                Previous
+              </Button>
+              <Button
+                variant="outline"
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="rounded-xl border border-zinc-200 bg-white px-5 py-2 text-xs font-black text-zinc-700 transition hover:bg-zinc-100 hover:border-zinc-300 shadow-sm disabled:cursor-not-allowed disabled:opacity-30"
+                disabled={page >= totalPages}
+                className="h-8 px-3 text-xs"
               >
-                NEXT
-              </button>
+                Next
+              </Button>
             </div>
           </div>
         )}
       </div>
-
     </div>
   );
 }

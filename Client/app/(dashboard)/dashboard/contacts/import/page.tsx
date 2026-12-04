@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowLeft, FileSpreadsheet, BarChart2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -118,46 +119,36 @@ export default function ImportPreviewPage() {
   return (
     <section className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleCancel}
-            className="flex items-center gap-1.5 rounded-lg border border-black bg-black px-3 py-2 text-sm text-white transition hover:bg-black hover:text-white"
-          >
-            <ArrowLeft className="h-4 w-4" />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3">
+          <Button variant="outline" size="sm" onClick={handleCancel} className="mt-0.5">
+            <ArrowLeft className="mr-1.5 h-4 w-4" />
             Back
-          </button>
+          </Button>
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-black text-white uppercase tracking-wider">Step 1</span>
-              <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">Preview (Local Analysis)</span>
-            </div>
-            <h2 className="text-xl font-semibold text-zinc-100">Import Preview</h2>
-            <p className="text-sm text-zinc-400">
-              Review your data locally. No contacts have been imported yet.
+            <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-600">
+              Preview · nothing imported yet
+            </p>
+            <h2 className="mt-0.5 flex items-center gap-2 text-base font-semibold text-zinc-900">
+              <FileSpreadsheet className="h-4 w-4 text-zinc-500" />
+              Import preview
+            </h2>
+            <p className="text-xs text-zinc-600">
+              Review your data locally, then import when it looks right.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          {/* Results button — shown after import completes */}
-          {importResult && (
-            <button
-              type="button"
-              onClick={() => setShowResults(true)}
-              className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/20 animate-pulse-once"
-            >
-              <BarChart2 className="h-4 w-4" />
-              View Results
-            </button>
-          )}
-
-          <div className="flex items-center gap-2 rounded-xl border border-black bg-black px-4 py-2 text-white transition hover:bg-black hover:text-white">
-            <FileSpreadsheet className="h-4 w-4 text-white" />
-            <span className="max-w-[200px] truncate text-sm text-white">{fileName}</span>
-          </div>
-        </div>
+        {importResult && (
+          <Button
+            variant="outline"
+            onClick={() => setShowResults(true)}
+            className="border-emerald-200 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20"
+          >
+            <BarChart2 className="mr-1.5 h-4 w-4" />
+            View results
+          </Button>
+        )}
       </div>
 
       {/* Preview dashboard (still visible after import, dimmed) */}
