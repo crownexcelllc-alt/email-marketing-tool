@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { AuthUser } from '../../common/types/auth-user.type';
@@ -15,6 +15,12 @@ export class WarmupController {
   @Get('overview')
   overview(@CurrentUser() authUser: AuthUser) {
     return this.warmupService.getOverview(authUser);
+  }
+
+  /** Live activity feed (sends, receipts, spam rescues, replies, failures). */
+  @Get('events')
+  events(@CurrentUser() authUser: AuthUser, @Query('limit') limit?: string) {
+    return this.warmupService.listEvents(authUser, limit ? Number(limit) : 50);
   }
 
   /** Enable/disable warmup, tune the ramp, or attach IMAP credentials. */

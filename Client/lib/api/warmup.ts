@@ -40,6 +40,24 @@ export interface WarmupOverview {
   senders: WarmupSender[];
 }
 
+export type WarmupEventType =
+  | 'sent'
+  | 'received_inbox'
+  | 'rescued_from_spam'
+  | 'replied'
+  | 'send_failed'
+  | 'scan_failed';
+
+export interface WarmupActivityItem {
+  id: string;
+  eventType: WarmupEventType;
+  detail: string;
+  createdAt: string;
+  senderName: string;
+  senderEmail: string | null;
+  peerName: string | null;
+}
+
 export interface UpdateWarmupPayload {
   enabled?: boolean;
   rampStartVolume?: number;
@@ -76,4 +94,8 @@ export async function testWarmupImap(
 
 export async function runWarmupNow(): Promise<{ sendJobs: number; scanJobs: number }> {
   return apiRequest({ method: 'POST', url: '/warmup/run-now' });
+}
+
+export async function getWarmupEvents(): Promise<WarmupActivityItem[]> {
+  return apiRequest<WarmupActivityItem[]>({ method: 'GET', url: '/warmup/events' });
 }

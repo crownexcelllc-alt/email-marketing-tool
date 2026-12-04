@@ -1,10 +1,11 @@
 'use client';
 
 import { Flame, Inbox, Loader2, Play, Plus, Settings2, ShieldCheck } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { SenderAccountFormDialog } from '@/components/sender-accounts/sender-account-form-dialog';
 import { StatCard } from '@/components/dashboard/stat-card';
+import { WarmupActivityLog } from '@/components/warmup/warmup-activity-log';
 import { WarmupConfigDialog } from '@/components/warmup/warmup-config-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,9 +21,11 @@ import {
 import { HttpClientError } from '@/lib/api/errors';
 import { createSenderAccount } from '@/lib/api/sender-accounts';
 import {
+  getWarmupEvents,
   getWarmupOverview,
   runWarmupNow,
   updateWarmupSender,
+  type WarmupActivityItem,
   type WarmupOverview,
   type WarmupSender,
 } from '@/lib/api/warmup';
@@ -50,20 +53,53 @@ export default function WarmupPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isSavingSender, setIsSavingSender] = useState(false);
+  const [events, setEvents] = useState<WarmupActivityItem[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(true);
+  const pollingRef = useRef(false);
 
-  const load = useCallback(async () => {
-    setIsLoading(true);
+  const loadEvents = useCallback(async () => {
     try {
-      setOverview(await getWarmupOverview());
-    } catch (error) {
-      toast.error(errorMessage(error));
+      setEvents(await getWarmupEvents());
+    } catch {
+      // Activity feed is best-effort — don't surface a toast on a silent poll.
     } finally {
-      setIsLoading(false);
+      setEventsLoading(false);
     }
   }, []);
 
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setIsLoading(true);
+      try {
+        const [overviewData] = await Promise.all([getWarmupOverview(), loadEvents()]);
+        setOverview(overviewData);
+      } catch (error) {
+        if (!silent) toast.error(errorMessage(error));
+      } finally {
+        if (!silent) setIsLoading(false);
+      }
+    },
+    [loadEvents],
+  );
+
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // Auto-refresh the overview + activity feed so sends/receipts appear as they
+  // fire. Staggered sends trickle out over the cycle window, so keep it polling.
+  useEffect(() => {
+    const tick = async () => {
+      if (pollingRef.current || document.hidden) return;
+      pollingRef.current = true;
+      try {
+        await load(true);
+      } finally {
+        pollingRef.current = false;
+      }
+    };
+    const id = window.setInterval(tick, 12000);
+    return () => window.clearInterval(id);
   }, [load]);
 
   const avgDeliverability = useMemo(() => {
@@ -311,6 +347,12 @@ export default function WarmupPage() {
           )}
         </CardContent>
       </Card>
+
+      <WarmupActivityLog
+        items={events}
+        cycleIntervalMinutes={overview?.cycleIntervalMinutes ?? 180}
+        loading={eventsLoading}
+      />
 
       <WarmupConfigDialog
         sender={configSender}

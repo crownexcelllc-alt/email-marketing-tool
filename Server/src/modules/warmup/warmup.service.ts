@@ -39,6 +39,17 @@ interface WarmupScanPayload {
   senderAccountId: string;
 }
 
+/** One row of the live activity feed shown under the warm-up inboxes table. */
+export interface WarmupActivityItem {
+  id: string;
+  eventType: WarmupEventType;
+  detail: string;
+  createdAt: string;
+  senderName: string;
+  senderEmail: string | null;
+  peerName: string | null;
+}
+
 /** Natural-sounding warmup content. Subject + body are picked at random and a
  *  unique tag is appended so no two warmup emails are byte-identical. */
 const WARMUP_SUBJECTS = [
@@ -105,6 +116,58 @@ export class WarmupService {
       canRunFullLoop: enabled.length >= 2,
       senders: views,
     };
+  }
+
+  /**
+   * Recent warm-up activity for the workspace (newest first) — drives the live
+   * log under the inboxes table so the user can watch sends, receipts, spam
+   * rescues, replies and failures as they happen.
+   */
+  async listEvents(authUser: AuthUser, limit = 50): Promise<WarmupActivityItem[]> {
+    const workspaceId = this.resolveWorkspaceId(authUser);
+    const capped = Math.min(Math.max(Math.trunc(limit) || 50, 1), 200);
+
+    const events = await this.warmupEventModel
+      .find({ workspaceId })
+      .sort({ createdAt: -1 })
+      .limit(capped)
+      .lean()
+      .exec();
+
+    // Resolve sender + peer display names in a single lookup.
+    const ids = new Set<string>();
+    for (const event of events) {
+      ids.add(String(event.senderAccountId));
+      if (event.peerAccountId) ids.add(String(event.peerAccountId));
+    }
+
+    const senders = await this.senderAccountModel
+      .find({ _id: { $in: [...ids].map((id) => new Types.ObjectId(id)) } })
+      .select('name email.email')
+      .lean()
+      .exec();
+
+    const infoById = new Map<string, { name: string; email: string | null }>();
+    for (const sender of senders) {
+      infoById.set(String(sender._id), {
+        name: sender.name,
+        email: sender.email?.email ?? null,
+      });
+    }
+
+    return events.map((event) => {
+      const sender = infoById.get(String(event.senderAccountId));
+      const peer = event.peerAccountId ? infoById.get(String(event.peerAccountId)) : null;
+      return {
+        id: String(event._id),
+        eventType: event.eventType,
+        detail: event.detail ?? '',
+        createdAt: (event.createdAt ?? new Date()).toISOString(),
+        senderName: sender?.name ?? 'Unknown sender',
+        senderEmail: sender?.email ?? null,
+        peerName: peer?.name ?? null,
+      };
+    });
   }
 
   async updateConfig(
