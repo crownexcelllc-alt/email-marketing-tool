@@ -31,10 +31,18 @@ export interface DashboardMetrics {
   whatsappDeliveredOrRead: number;
 }
 
+/** One day of sending activity, derived from campaign send dates + counts. */
+export interface DashboardTrendPoint {
+  date: string; // YYYY-MM-DD (UTC)
+  emailSent: number;
+  whatsappSent: number;
+}
+
 export interface DashboardOverview {
   totals: DashboardTotals;
   metrics: DashboardMetrics;
   quickStats: DashboardQuickStat[];
   recentActivity: DashboardActivityItem[];
+  trend: DashboardTrendPoint[];
 }
 

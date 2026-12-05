@@ -1,19 +1,30 @@
 'use client';
 
-import { BarChart3, Gauge, Mail, Megaphone, PieChart, RefreshCw, Users } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  Eye,
+  Mail,
+  MessageCircleMore,
+  MousePointerClick,
+  RefreshCw,
+  Send,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { ChannelDonutChart } from '@/components/dashboard/charts/channel-donut-chart';
-import { EngagementBarChart } from '@/components/dashboard/charts/engagement-bar-chart';
-import { RateGauge } from '@/components/dashboard/charts/rate-gauge';
+import { AreaTrendChart } from '@/components/dashboard/charts/area-trend-chart';
+import { SemiGauge } from '@/components/dashboard/charts/semi-gauge';
+import { Sparkline } from '@/components/dashboard/charts/sparkline';
 import { DashboardOverviewSkeleton } from '@/components/dashboard/dashboard-overview-skeleton';
-import { RecentActivityCard } from '@/components/dashboard/recent-activity-card';
-import { StatCard } from '@/components/dashboard/stat-card';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { getDashboardOverview } from '@/lib/api/dashboard';
 import { HttpClientError } from '@/lib/api/errors';
-import type { DashboardOverview as DashboardOverviewData } from '@/lib/types/dashboard';
+import type {
+  DashboardActivityChannel,
+  DashboardActivityItem,
+  DashboardOverview as DashboardOverviewData,
+} from '@/lib/types/dashboard';
 import { formatNumber } from '@/lib/utils';
 
 function getErrorMessage(error: unknown): string {
@@ -33,22 +44,15 @@ function rate(numerator: number, denominator: number): number {
   return denominator > 0 ? (numerator / denominator) * 100 : 0;
 }
 
-// Section wrapper that applies a subtle staggered entrance.
-function Rise({
-  delay,
-  className,
-  children,
-}: {
-  delay: number;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className={`dash-rise ${className ?? ''}`} style={{ animationDelay: `${delay}ms` }}>
-      {children}
-    </div>
-  );
-}
+// Palette (brand-neutral, CVD-safe): indigo / emerald / violet / amber / rose.
+const C = {
+  indigo: '#818cf8',
+  sky: '#38bdf8',
+  emerald: '#34d399',
+  violet: '#a78bfa',
+  amber: '#fbbf24',
+  rose: '#fb7185',
+};
 
 export function DashboardOverview() {
   const [data, setData] = useState<DashboardOverviewData | null>(null);
@@ -57,16 +61,11 @@ export function DashboardOverview() {
   const [error, setError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async (silent = false) => {
-    if (silent) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     setError(null);
-
     try {
-      const response = await getDashboardOverview();
-      setData(response);
+      setData(await getDashboardOverview());
     } catch (err: unknown) {
       const message = getErrorMessage(err);
       setError(message);
@@ -81,200 +80,353 @@ export function DashboardOverview() {
     void loadDashboard();
   }, [loadDashboard]);
 
-  // Background refresh — silent, so it never flashes the loading skeleton.
   useEffect(() => {
     const interval = window.setInterval(() => void loadDashboard(true), 15000);
     return () => window.clearInterval(interval);
   }, [loadDashboard]);
 
-  if (loading) {
-    return <DashboardOverviewSkeleton />;
-  }
+  if (loading) return <DashboardOverviewSkeleton />;
 
   if (!data || error) {
     return (
-      <Card className="border-zinc-800 bg-zinc-900/70 text-zinc-100">
-        <CardHeader>
-          <CardTitle className="text-base">Dashboard unavailable</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-zinc-600">{error ?? 'No dashboard data found.'}</p>
-          <Button
-            variant="outline"
-            className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
-            onClick={() => void loadDashboard()}
-          >
-            Retry
-          </Button>
-        </CardContent>
-      </Card>
+      <div
+        className="rounded-2xl p-6 text-white"
+        style={{ backgroundColor: '#0b1020' }}
+      >
+        <h2 className="text-base font-semibold">Dashboard unavailable</h2>
+        <p className="mt-1 text-sm text-white/60">{error ?? 'No dashboard data found.'}</p>
+        <button
+          onClick={() => void loadDashboard()}
+          className="mt-4 rounded-lg bg-white/10 px-3 py-1.5 text-sm font-medium text-white hover:bg-white/15"
+        >
+          Retry
+        </button>
+      </div>
     );
   }
 
   const m = data.metrics;
-  const engagementData = [
-    { name: 'Sent', value: m.emailSent, color: '#0ea5e9' },
-    { name: 'Opened', value: m.emailOpened, color: '#10b981' },
-    { name: 'Clicked', value: m.emailClicked, color: '#8b5cf6' },
-    { name: 'Failed', value: m.emailFailed, color: '#f43f5e' },
-  ];
-  const channelData = [
-    { name: 'Email', value: m.emailSent, color: '#6366f1' },
-    { name: 'WhatsApp', value: m.whatsappSent, color: '#f59e0b' },
-  ];
+  const t = data.totals;
+  const openRate = rate(m.emailOpened, m.emailSent);
+  const clickRate = rate(m.emailClicked, m.emailSent);
+  const failRate = rate(m.emailFailed, m.emailSent);
+  const waRate = rate(m.whatsappDeliveredOrRead, m.whatsappSent);
+
+  const emailSpark = data.trend.slice(-14).map((p) => p.emailSent);
+  const waSpark = data.trend.slice(-14).map((p) => p.whatsappSent);
 
   return (
-    <section className="space-y-6">
-      {/* Hero banner — inline gradient survives the light-mode class normalization. */}
-      <Rise delay={0}>
-        <div
-          className="relative overflow-hidden rounded-2xl p-6 text-white shadow-lg sm:p-8"
-          style={{ backgroundImage: 'linear-gradient(120deg, #4f46e5 0%, #7c3aed 48%, #2563eb 100%)' }}
-        >
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -right-16 -top-16 h-52 w-52 rounded-full"
-            style={{ background: 'radial-gradient(circle, rgba(255,255,255,0.22), transparent 70%)' }}
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -bottom-20 left-24 h-48 w-48 rounded-full"
-            style={{ background: 'radial-gradient(circle, rgba(255,255,255,0.14), transparent 70%)' }}
-          />
-          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div
+      className="rounded-2xl p-4 sm:p-6"
+      style={{ backgroundImage: 'linear-gradient(180deg, #0b1020 0%, #0a0e1a 100%)' }}
+    >
+      <div className="space-y-4">
+        {/* Header */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 text-xl font-semibold text-white">
+              {greetingFor(new Date())}
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium text-white/80"
+                style={{ backgroundColor: 'rgba(255,255,255,0.08)' }}
+              >
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                Live
+              </span>
+            </h2>
+            <p className="mt-0.5 text-sm text-white/55">
+              Your audience, campaign throughput and engagement — in one view.
+            </p>
+          </div>
+          <button
+            onClick={() => void loadDashboard(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-2 self-start rounded-lg bg-white/10 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-white/15 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        {/* Hero: summary tiles + trend chart */}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5">
             <div>
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium backdrop-blur">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" />
-                Live · updates every 15s
+              <p className="text-xs font-medium text-white/60">Total Emails Sent</p>
+              <div className="mt-1 flex items-center gap-2">
+                <span className="text-3xl font-semibold tracking-tight tabular-nums text-white">
+                  {formatNumber(t.totalEmailsSent)}
+                </span>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+                  style={{ backgroundColor: 'rgba(52,211,153,0.15)', color: C.emerald }}
+                >
+                  {openRate.toFixed(1)}% open
+                </span>
               </div>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
-                {greetingFor(new Date())}, welcome back 👋
-              </h2>
-              <p className="mt-1 max-w-xl text-sm text-white/70">
-                Your audience reach, campaign throughput, and cross-channel performance — all in one
-                place.
-              </p>
             </div>
-            <Button
-              variant="outline"
-              className="shrink-0 border-white/30 bg-white/10 text-white hover:bg-white/20"
-              onClick={() => void loadDashboard(true)}
-              disabled={refreshing}
-            >
-              <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
+            <div className="grid grid-cols-2 gap-3">
+              <MiniTile label="Contacts" value={formatNumber(t.totalContacts)} bar={C.sky} />
+              <MiniTile label="Campaigns" value={formatNumber(t.totalCampaigns)} bar={C.violet} />
+              <MiniTile label="Opened" value={formatNumber(m.emailOpened)} bar={C.emerald} />
+              <MiniTile label="Clicked" value={formatNumber(m.emailClicked)} bar={C.amber} />
+            </div>
+          </div>
+
+          <div className="lg:col-span-2">
+            <AreaTrendChart points={data.trend} />
           </div>
         </div>
-      </Rise>
 
-      {/* Top KPIs */}
-      <Rise delay={60} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Total Contacts"
-          value={formatNumber(data.totals.totalContacts)}
-          helper="Audience records in workspace"
-          icon={Users}
-          accent="sky"
+        {/* Channels + rates strip */}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <SparkCard
+            icon={Mail}
+            tint={C.indigo}
+            label="Email Sent"
+            value={formatNumber(m.emailSent)}
+            sub={`${openRate.toFixed(1)}% open rate`}
+            spark={emailSpark}
+            sparkColor={C.indigo}
+            gradientId="spark-email"
+          />
+          <SparkCard
+            icon={MessageCircleMore}
+            tint={C.emerald}
+            label="WhatsApp Sent"
+            value={formatNumber(m.whatsappSent)}
+            sub={`${waRate.toFixed(1)}% delivered`}
+            spark={waSpark}
+            sparkColor={C.emerald}
+            gradientId="spark-wa"
+          />
+          <BarCard
+            icon={Eye}
+            label="Open Rate"
+            value={`${openRate.toFixed(1)}%`}
+            pct={openRate}
+            color={C.emerald}
+            sub={`${formatNumber(m.emailOpened)} opens`}
+          />
+          <BarCard
+            icon={MousePointerClick}
+            label="Click Rate"
+            value={`${clickRate.toFixed(1)}%`}
+            pct={clickRate}
+            color={C.violet}
+            sub={`${formatNumber(m.emailClicked)} clicks`}
+          />
+        </div>
+
+        {/* Funnel + score + activity */}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <span
+                className="flex h-7 w-7 items-center justify-center rounded-lg"
+                style={{ backgroundColor: 'rgba(56,189,248,0.15)', color: C.sky }}
+              >
+                <Activity className="h-4 w-4" />
+              </span>
+              <h3 className="text-sm font-semibold text-white">Engagement Funnel</h3>
+            </div>
+            <div className="space-y-3">
+              <FunnelRow label="Sent" value={m.emailSent} total={m.emailSent} color={C.sky} />
+              <FunnelRow label="Opened" value={m.emailOpened} total={m.emailSent} color={C.emerald} />
+              <FunnelRow label="Clicked" value={m.emailClicked} total={m.emailSent} color={C.violet} />
+              <FunnelRow label="Failed" value={m.emailFailed} total={m.emailSent} color={C.rose} />
+            </div>
+          </div>
+
+          <div className="flex flex-col rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+            <div className="mb-2 flex items-center gap-2">
+              <span
+                className="flex h-7 w-7 items-center justify-center rounded-lg"
+                style={{ backgroundColor: 'rgba(52,211,153,0.15)', color: C.emerald }}
+              >
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <h3 className="text-sm font-semibold text-white">Open Rate Score</h3>
+            </div>
+            <div className="flex flex-1 items-center justify-center">
+              <SemiGauge
+                value={openRate}
+                label="Open rate"
+                sublabel={`${failRate.toFixed(1)}% failure rate`}
+                color={openRate >= 40 ? C.emerald : openRate >= 15 ? C.amber : C.rose}
+              />
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <span
+                className="flex h-7 w-7 items-center justify-center rounded-lg"
+                style={{ backgroundColor: 'rgba(167,139,250,0.15)', color: C.violet }}
+              >
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <h3 className="text-sm font-semibold text-white">Recent Activity</h3>
+            </div>
+            {data.recentActivity.length === 0 ? (
+              <p className="py-8 text-center text-sm text-white/45">No recent activity yet.</p>
+            ) : (
+              <ul className="space-y-2.5">
+                {data.recentActivity.map((item) => (
+                  <ActivityRow key={item.id} item={item} />
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MiniTile({ label, value, bar }: { label: string; value: string; bar: string }) {
+  return (
+    <div className="rounded-xl bg-white/[0.04] p-3">
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-0.5 rounded-full" style={{ backgroundColor: bar }} />
+        <span className="text-[11px] text-white/60">{label}</span>
+      </div>
+      <div className="mt-1 text-lg font-semibold tabular-nums text-white">{value}</div>
+    </div>
+  );
+}
+
+function SparkCard({
+  icon: Icon,
+  tint,
+  label,
+  value,
+  sub,
+  spark,
+  sparkColor,
+  gradientId,
+}: {
+  icon: LucideIcon;
+  tint: string;
+  label: string;
+  value: string;
+  sub: string;
+  spark: number[];
+  sparkColor: string;
+  gradientId: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1.5 text-xs text-white/70">
+          <Icon className="h-3.5 w-3.5" style={{ color: tint }} />
+          {label}
+        </span>
+      </div>
+      <div className="mt-1 text-xl font-semibold tabular-nums text-white">{value}</div>
+      <div className="mt-1 text-[11px] text-white/50">{sub}</div>
+      <div className="mt-2">
+        <Sparkline values={spark} color={sparkColor} gradientId={gradientId} />
+      </div>
+    </div>
+  );
+}
+
+function BarCard({
+  icon: Icon,
+  label,
+  value,
+  pct,
+  color,
+  sub,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  pct: number;
+  color: string;
+  sub: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1.5 text-xs text-white/70">
+          <Icon className="h-3.5 w-3.5" style={{ color }} />
+          {label}
+        </span>
+      </div>
+      <div className="mt-1 text-xl font-semibold tabular-nums text-white">{value}</div>
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+        <div
+          className="h-full rounded-full"
+          style={{ width: `${Math.max(0, Math.min(100, pct))}%`, backgroundColor: color }}
         />
-        <StatCard
-          label="Total Campaigns"
-          value={formatNumber(data.totals.totalCampaigns)}
-          helper="All-time created campaigns"
-          icon={Megaphone}
-          accent="violet"
+      </div>
+      <div className="mt-1.5 text-[11px] text-white/50">{sub}</div>
+    </div>
+  );
+}
+
+function FunnelRow({
+  label,
+  value,
+  total,
+  color,
+}: {
+  label: string;
+  value: number;
+  total: number;
+  color: string;
+}) {
+  const pct = total > 0 ? (value / total) * 100 : 0;
+  return (
+    <div>
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-white/70">{label}</span>
+        <span className="tabular-nums text-white/90">
+          {formatNumber(value)}
+          <span className="ml-1 text-white/40">{pct.toFixed(0)}%</span>
+        </span>
+      </div>
+      <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-white/10">
+        <div
+          className="h-full rounded-full transition-all"
+          style={{ width: `${Math.max(pct, value > 0 ? 3 : 0)}%`, backgroundColor: color }}
         />
-        <StatCard
-          label="Emails Sent"
-          value={formatNumber(data.totals.totalEmailsSent)}
-          helper="Delivered + attempted sends"
-          icon={Mail}
-          accent="emerald"
-        />
-        <StatCard
-          label="WhatsApp Messages"
-          value={formatNumber(data.totals.totalWhatsAppMessages)}
-          helper="Template and session sends"
-          icon={BarChart3}
-          accent="amber"
-        />
-      </Rise>
+      </div>
+    </div>
+  );
+}
 
-      {/* Charts: engagement funnel + channel mix */}
-      <Rise delay={120} className="grid gap-4 xl:grid-cols-3">
-        <Card className="border-zinc-800 bg-zinc-900/70 text-zinc-100 xl:col-span-2">
-          <CardHeader className="flex flex-row items-center gap-2 space-y-0">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600">
-              <Mail className="h-4 w-4" />
-            </div>
-            <div>
-              <CardTitle className="text-base">Email Engagement</CardTitle>
-              <p className="text-xs text-zinc-600">Sent → opened → clicked, plus failures</p>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <EngagementBarChart data={engagementData} />
-          </CardContent>
-        </Card>
+const CHANNEL_ICON: Record<DashboardActivityChannel, LucideIcon> = {
+  email: Mail,
+  whatsapp: MessageCircleMore,
+  system: Send,
+};
 
-        <Card className="border-zinc-800 bg-zinc-900/70 text-zinc-100">
-          <CardHeader className="flex flex-row items-center gap-2 space-y-0">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600">
-              <PieChart className="h-4 w-4" />
-            </div>
-            <div>
-              <CardTitle className="text-base">Channel Mix</CardTitle>
-              <p className="text-xs text-zinc-600">Share of total sends</p>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <ChannelDonutChart data={channelData} />
-          </CardContent>
-        </Card>
-      </Rise>
+const CHANNEL_TINT: Record<DashboardActivityChannel, string> = {
+  email: 'rgba(56,189,248,0.15)',
+  whatsapp: 'rgba(52,211,153,0.15)',
+  system: 'rgba(167,139,250,0.15)',
+};
 
-      {/* Rates (gauges) + recent activity */}
-      <Rise delay={180} className="grid gap-4 xl:grid-cols-3">
-        <Card className="border-zinc-800 bg-zinc-900/70 text-zinc-100 xl:col-span-2">
-          <CardHeader className="flex flex-row items-center gap-2 space-y-0">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600">
-              <Gauge className="h-4 w-4" />
-            </div>
-            <div>
-              <CardTitle className="text-base">Delivery &amp; Rates</CardTitle>
-              <p className="text-xs text-zinc-600">Engagement and deliverability health</p>
-            </div>
-          </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-6 py-2 sm:grid-cols-4">
-            <RateGauge
-              label="Open Rate"
-              value={rate(m.emailOpened, m.emailSent)}
-              helper={`${formatNumber(m.emailOpened)} of ${formatNumber(m.emailSent)}`}
-              color="#10b981"
-            />
-            <RateGauge
-              label="Click Rate"
-              value={rate(m.emailClicked, m.emailSent)}
-              helper={`${formatNumber(m.emailClicked)} of ${formatNumber(m.emailSent)}`}
-              color="#8b5cf6"
-            />
-            <RateGauge
-              label="Failure Rate"
-              value={rate(m.emailFailed, m.emailSent)}
-              helper={`${formatNumber(m.emailFailed)} failed`}
-              color="#f43f5e"
-            />
-            <RateGauge
-              label="WhatsApp Delivery"
-              value={rate(m.whatsappDeliveredOrRead, m.whatsappSent)}
-              helper={`${formatNumber(m.whatsappDeliveredOrRead)} of ${formatNumber(m.whatsappSent)}`}
-              color="#f59e0b"
-            />
-          </CardContent>
-        </Card>
-
-        <RecentActivityCard items={data.recentActivity} />
-      </Rise>
-    </section>
+function ActivityRow({ item }: { item: DashboardActivityItem }) {
+  const Icon = CHANNEL_ICON[item.channel] ?? AlertTriangle;
+  return (
+    <li className="flex items-start gap-2.5">
+      <span
+        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white"
+        style={{ backgroundColor: CHANNEL_TINT[item.channel] }}
+      >
+        <Icon className="h-3.5 w-3.5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <p className="truncate text-sm font-medium text-white/90">{item.title}</p>
+          <span className="shrink-0 text-[11px] text-white/40">{item.timestamp}</span>
+        </div>
+        <p className="truncate text-xs text-white/50">{item.description}</p>
+      </div>
+    </li>
   );
 }

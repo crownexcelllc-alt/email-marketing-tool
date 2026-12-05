@@ -8,6 +8,7 @@ import type {
   DashboardOverview,
   DashboardQuickStat,
   DashboardTotals,
+  DashboardTrendPoint,
 } from '@/lib/types/dashboard';
 
 function getRecord(input: unknown): Record<string, unknown> | null {
@@ -23,24 +24,6 @@ function getString(record: Record<string, unknown>, keys: string[]): string | un
     const value = record[key];
     if (typeof value === 'string' && value.length > 0) {
       return value;
-    }
-  }
-
-  return undefined;
-}
-
-function getNumber(record: Record<string, unknown>, keys: string[]): number | undefined {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'number') {
-      return value;
-    }
-
-    if (typeof value === 'string') {
-      const parsed = Number(value);
-      if (!Number.isNaN(parsed)) {
-        return parsed;
-      }
     }
   }
 
@@ -70,21 +53,6 @@ function getHistoryItems(payload: unknown): Record<string, unknown>[] {
     (item): item is Record<string, unknown> =>
       item !== null && typeof item === 'object' && !Array.isArray(item),
   );
-}
-
-function getHistoryTotal(payload: unknown): number {
-  const record = getRecord(payload);
-  const pagination = getRecord(record?.pagination);
-
-  if (pagination) {
-    return getNumber(pagination, ['total']) ?? 0;
-  }
-
-  if (Array.isArray(payload)) {
-    return payload.length;
-  }
-
-  return 0;
 }
 
 function formatPercent(value: number): string {
@@ -181,24 +149,6 @@ function shortenId(value: string | undefined): string {
   return `${value.slice(0, 6)}...${value.slice(-4)}`;
 }
 
-async function getHistoryCount(params: {
-  eventType?: string;
-  channel?: 'email' | 'whatsapp';
-}): Promise<number> {
-  const payload = await apiRequest<unknown>({
-    method: 'GET',
-    url: '/history',
-    params: {
-      page: 1,
-      limit: 1,
-      eventType: params.eventType,
-      channel: params.channel,
-    },
-  });
-
-  return getHistoryTotal(payload);
-}
-
 async function getRecentHistory(limit = 5): Promise<Record<string, unknown>[]> {
   const payload = await apiRequest<unknown>({
     method: 'GET',
@@ -230,12 +180,14 @@ function toSafeNumber(value: number | undefined): number {
   return value as number;
 }
 
-async function getCampaignStatsSnapshot(): Promise<CampaignStatsSnapshot> {
-  const campaigns = await fetchAllPages<Campaign>(
-    async (page, limit) => getCampaigns({ page, limit }),
-    { pageLimit: 100, maxPages: 1000 },
-  );
+async function fetchAllCampaigns(): Promise<Campaign[]> {
+  return fetchAllPages<Campaign>(async (page, limit) => getCampaigns({ page, limit }), {
+    pageLimit: 100,
+    maxPages: 1000,
+  });
+}
 
+function computeCampaignSnapshot(campaigns: Campaign[]): CampaignStatsSnapshot {
   return campaigns.reduce<CampaignStatsSnapshot>(
     (acc, campaign) => {
       acc.totalCampaigns += 1;
@@ -271,6 +223,40 @@ async function getCampaignStatsSnapshot(): Promise<CampaignStatsSnapshot> {
       whatsappDeliveredOrRead: 0,
     },
   );
+}
+
+async function getCampaignStatsSnapshot(): Promise<CampaignStatsSnapshot> {
+  return computeCampaignSnapshot(await fetchAllCampaigns());
+}
+
+/** Per-day sending activity, keyed off each campaign's send/created date. Powers
+ *  the dashboard's sending-activity trend chart — all real, no synthetic points. */
+function buildTrend(campaigns: Campaign[]): DashboardTrendPoint[] {
+  const byDay = new Map<string, { emailSent: number; whatsappSent: number }>();
+
+  for (const campaign of campaigns) {
+    const dateStr = campaign.startedAt ?? campaign.completedAt ?? campaign.createdAt;
+    if (!dateStr) continue;
+    const date = new Date(dateStr);
+    if (Number.isNaN(date.getTime())) continue;
+    const key = date.toISOString().slice(0, 10);
+
+    const stats = campaign.stats;
+    const emailSent = campaign.channel === 'email' ? toSafeNumber(stats?.sentRecipients) : 0;
+    const whatsappSent =
+      campaign.channel === 'email'
+        ? 0
+        : toSafeNumber(stats?.whatsappSentCount) || toSafeNumber(stats?.sentRecipients);
+
+    const current = byDay.get(key) ?? { emailSent: 0, whatsappSent: 0 };
+    current.emailSent += emailSent;
+    current.whatsappSent += whatsappSent;
+    byDay.set(key, current);
+  }
+
+  return [...byDay.entries()]
+    .map(([date, value]) => ({ date, emailSent: value.emailSent, whatsappSent: value.whatsappSent }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function toDashboardQuickStats(snapshot: CampaignStatsSnapshot): DashboardQuickStat[] {
@@ -349,11 +335,14 @@ export async function getDashboardRecentActivity(): Promise<DashboardActivityIte
 }
 
 export async function getDashboardOverview(): Promise<DashboardOverview> {
-  const [contacts, snapshot, recentActivity] = await Promise.all([
+  const [contacts, campaigns, recentActivity] = await Promise.all([
     getContacts({ page: 1, limit: 1 }),
-    getCampaignStatsSnapshot(),
+    fetchAllCampaigns(),
     getDashboardRecentActivity(),
   ]);
+
+  const snapshot = computeCampaignSnapshot(campaigns);
+  const trend = buildTrend(campaigns);
 
   const totals: DashboardTotals = {
     totalContacts: contacts.pagination.total,
@@ -376,5 +365,6 @@ export async function getDashboardOverview(): Promise<DashboardOverview> {
     },
     quickStats,
     recentActivity,
+    trend,
   };
 }
