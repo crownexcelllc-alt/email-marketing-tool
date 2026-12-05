@@ -22,6 +22,7 @@ import {
   MessageDirection,
   ThreadFilter,
 } from './constants/inbox.enums';
+import { ComposeDto } from './dto/compose.dto';
 import { ListThreadsDto } from './dto/list-threads.dto';
 import { ReplyDto } from './dto/reply.dto';
 import { SuggestReplyDto } from './dto/suggest-reply.dto';
@@ -401,6 +402,83 @@ export class InboxService {
       read: true,
       contactId: lastIncoming.contactId,
       aiGenerated: dto.aiGenerated ?? false,
+    });
+
+    return this.toView(stored);
+  }
+
+  /** Starts a brand-new conversation from a connected mailbox (not a reply). */
+  async composeMessage(authUser: AuthUser, dto: ComposeDto): Promise<InboxMessageView> {
+    const workspaceId = this.resolveWorkspaceId(authUser);
+
+    const mailbox = await this.senderModel
+      .findOne({
+        _id: dto.senderAccountId,
+        workspaceId,
+        channelType: SenderChannelType.EMAIL,
+      })
+      .select('+secrets.smtpPassEncrypted')
+      .exec();
+
+    if (!mailbox?.email?.smtpHost || !mailbox.secrets?.smtpPassEncrypted) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'MAILBOX_SMTP_MISSING',
+        'The selected mailbox has no SMTP configuration.',
+      );
+    }
+
+    const pass = this.secretsService.decrypt(mailbox.secrets.smtpPassEncrypted);
+    const port = mailbox.email.smtpPort ?? 587;
+    const transporter = createTransport({
+      host: mailbox.email.smtpHost,
+      port,
+      secure: mailbox.email.secure ?? port === 465,
+      auth: { user: mailbox.email.smtpUser ?? mailbox.email.email, pass },
+    });
+
+    const fromName = mailbox.name || mailbox.email.email;
+    const toAddress = dto.to.trim().toLowerCase();
+    const subject = dto.subject.trim() || '(no subject)';
+    const threadId = this.threadKey(subject, toAddress);
+
+    try {
+      await transporter.sendMail({
+        from: `"${fromName}" <${mailbox.email.email}>`,
+        to: toAddress,
+        subject,
+        text: dto.body,
+      });
+    } catch (error) {
+      throw new AppException(
+        HttpStatus.BAD_GATEWAY,
+        'INBOX_SEND_FAILED',
+        `Could not send the message: ${error instanceof Error ? error.message : 'SMTP error'}`,
+      );
+    } finally {
+      transporter.close();
+    }
+
+    const stored = await this.messageModel.create({
+      workspaceId,
+      senderAccountId: mailbox._id,
+      direction: MessageDirection.OUTGOING,
+      threadId,
+      messageId: null,
+      inReplyTo: null,
+      references: [],
+      prospectEmail: toAddress,
+      prospectName: '',
+      fromAddress: mailbox.email.email,
+      fromName,
+      toAddress,
+      subject,
+      textBody: dto.body,
+      snippet: this.makeSnippet(dto.body),
+      receivedAt: new Date(),
+      read: true,
+      contactId: null,
+      aiGenerated: false,
     });
 
     return this.toView(stored);

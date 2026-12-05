@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/co
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { ComposeDto } from './dto/compose.dto';
 import { ListThreadsDto } from './dto/list-threads.dto';
 import { ReplyDto } from './dto/reply.dto';
 import { SuggestReplyDto } from './dto/suggest-reply.dto';
@@ -35,6 +36,11 @@ export class InboxController {
   @Post('reply')
   reply(@CurrentUser() authUser: AuthUser, @Body() dto: ReplyDto) {
     return this.inboxService.sendReply(authUser, dto);
+  }
+
+  @Post('compose')
+  compose(@CurrentUser() authUser: AuthUser, @Body() dto: ComposeDto) {
+    return this.inboxService.composeMessage(authUser, dto);
   }
 
   @Post('suggest-reply')

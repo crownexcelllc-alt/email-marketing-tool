@@ -91,3 +91,16 @@ export async function suggestReply(payload: {
     data: payload,
   });
 }
+
+export async function composeMessage(payload: {
+  senderAccountId: string;
+  to: string;
+  subject: string;
+  body: string;
+}): Promise<InboxMessageView> {
+  return apiRequest<InboxMessageView, typeof payload>({
+    method: 'POST',
+    url: '/inbox/compose',
+    data: payload,
+  });
+}
