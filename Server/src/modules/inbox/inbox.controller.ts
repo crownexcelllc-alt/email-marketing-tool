@@ -23,6 +23,12 @@ export class InboxController {
     return this.inboxService.listThreads(authUser, query);
   }
 
+  @Get('sent')
+  listSent(@CurrentUser() authUser: AuthUser, @Query('limit') limit?: string) {
+    const parsed = limit ? Number.parseInt(limit, 10) : undefined;
+    return this.inboxService.listSent(authUser, Number.isFinite(parsed) ? parsed : undefined);
+  }
+
   @Get('threads/:id')
   getThread(@CurrentUser() authUser: AuthUser, @Param('id') id: string) {
     return this.inboxService.getThread(authUser, id);

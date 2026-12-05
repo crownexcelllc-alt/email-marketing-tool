@@ -1,6 +1,6 @@
 'use client';
 
-import { Loader2, Send } from 'lucide-react';
+import { FileText, Loader2, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -18,12 +18,23 @@ import { composeMessage } from '@/lib/api/inbox';
 import { HttpClientError } from '@/lib/api/errors';
 import type { EmailSenderAccount } from '@/lib/types/sender-account';
 
+export interface ComposeFields {
+  senderAccountId: string;
+  to: string;
+  subject: string;
+  body: string;
+}
+
 interface ComposeDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mailboxes: EmailSenderAccount[];
   defaultMailboxId?: string | null;
+  /** Pre-fill the form (resuming a saved draft). */
+  initialDraft?: Partial<ComposeFields> | null;
   onSent?: () => void;
+  /** Persist the current form as a draft (browser-local). */
+  onSaveDraft?: (fields: ComposeFields) => void;
 }
 
 function errorMessage(error: unknown): string {
@@ -37,7 +48,9 @@ export function ComposeDialog({
   onOpenChange,
   mailboxes,
   defaultMailboxId,
+  initialDraft,
   onSent,
+  onSaveDraft,
 }: ComposeDialogProps) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -47,17 +60,24 @@ export function ComposeDialog({
 
   useEffect(() => {
     if (!open) return;
+    const preferredFromDraft =
+      initialDraft?.senderAccountId &&
+      mailboxes.some((m) => m.id === initialDraft.senderAccountId)
+        ? initialDraft.senderAccountId
+        : undefined;
     const preferred =
-      defaultMailboxId && mailboxes.some((m) => m.id === defaultMailboxId)
+      preferredFromDraft ??
+      (defaultMailboxId && mailboxes.some((m) => m.id === defaultMailboxId)
         ? defaultMailboxId
-        : (mailboxes[0]?.id ?? '');
+        : (mailboxes[0]?.id ?? ''));
     setFrom(preferred);
-    setTo('');
-    setSubject('');
-    setBody('');
-  }, [open, defaultMailboxId, mailboxes]);
+    setTo(initialDraft?.to ?? '');
+    setSubject(initialDraft?.subject ?? '');
+    setBody(initialDraft?.body ?? '');
+  }, [open, defaultMailboxId, mailboxes, initialDraft]);
 
   const canSend = Boolean(from) && to.trim().length > 0 && body.trim().length > 0 && !sending;
+  const hasContent = to.trim().length > 0 || subject.trim().length > 0 || body.trim().length > 0;
 
   const handleSend = async () => {
     if (!canSend) return;
@@ -77,6 +97,21 @@ export function ComposeDialog({
     } finally {
       setSending(false);
     }
+  };
+
+  const handleSaveDraft = () => {
+    if (!hasContent) {
+      onOpenChange(false);
+      return;
+    }
+    onSaveDraft?.({
+      senderAccountId: from,
+      to: to.trim(),
+      subject: subject.trim(),
+      body: body.trim(),
+    });
+    toast.success('Saved to Drafts.');
+    onOpenChange(false);
   };
 
   return (
@@ -138,14 +173,15 @@ export function ComposeDialog({
           </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="sm:justify-between">
           <Button
             variant="outline"
             className="border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-            onClick={() => onOpenChange(false)}
+            onClick={handleSaveDraft}
             disabled={sending}
           >
-            Cancel
+            <FileText className="mr-2 h-4 w-4" />
+            Save draft
           </Button>
           <Button onClick={handleSend} disabled={!canSend}>
             {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}

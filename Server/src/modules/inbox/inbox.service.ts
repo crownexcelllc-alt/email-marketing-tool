@@ -30,6 +30,7 @@ import { fetchReplies } from './imap-fetcher';
 import { InboxMessage, InboxMessageDocument } from './schemas/inbox-message.schema';
 import {
   InboxMessageView,
+  InboxSentItem,
   InboxSyncResult,
   InboxThreadDetail,
   InboxThreadSummary,
@@ -276,6 +277,30 @@ export class InboxService {
       messageCount: row.messageCount ?? 0,
       contactId: row.contactId ? String(row.contactId) : null,
       senderAccountId: row.senderAccountId ? String(row.senderAccountId) : '',
+    }));
+  }
+
+  /** Lists outgoing messages (replies + composed), newest first — the Sent folder. */
+  async listSent(authUser: AuthUser, limit = 100): Promise<InboxSentItem[]> {
+    const workspaceId = this.resolveWorkspaceId(authUser);
+    const safeLimit = Math.min(Math.max(Math.trunc(limit) || 100, 1), 200);
+
+    const messages = await this.messageModel
+      .find({ workspaceId, direction: MessageDirection.OUTGOING })
+      .sort({ receivedAt: -1 })
+      .limit(safeLimit)
+      .exec();
+
+    return messages.map((m) => ({
+      id: String(m._id),
+      threadId: m.threadId,
+      toAddress: m.toAddress,
+      toName: m.prospectName ?? '',
+      subject: m.subject,
+      snippet: m.snippet,
+      sentAt: toIso(m.receivedAt),
+      aiGenerated: m.aiGenerated,
+      senderAccountId: String(m.senderAccountId),
     }));
   }
 

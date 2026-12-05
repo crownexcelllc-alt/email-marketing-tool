@@ -40,6 +40,19 @@ export interface InboxThreadDetail {
   messages: InboxMessageView[];
 }
 
+/** One outgoing message for the Sent folder. */
+export interface InboxSentItem {
+  id: string;
+  threadId: string;
+  toAddress: string;
+  toName: string;
+  subject: string;
+  snippet: string;
+  sentAt: string;
+  aiGenerated: boolean;
+  senderAccountId: string;
+}
+
 /** Result of running a mailbox sync. */
 export interface InboxSyncResult {
   mailboxesChecked: number;

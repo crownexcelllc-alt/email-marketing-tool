@@ -40,6 +40,18 @@ export interface InboxThreadDetail {
   messages: InboxMessageView[];
 }
 
+export interface InboxSentItem {
+  id: string;
+  threadId: string;
+  toAddress: string;
+  toName: string;
+  subject: string;
+  snippet: string;
+  sentAt: string;
+  aiGenerated: boolean;
+  senderAccountId: string;
+}
+
 export interface InboxSyncResult {
   mailboxesChecked: number;
   mailboxesFailed: number;
@@ -63,6 +75,10 @@ export async function listThreads(params?: {
 
 export async function getThread(threadId: string): Promise<InboxThreadDetail> {
   return apiRequest({ method: 'GET', url: `/inbox/threads/${encodeURIComponent(threadId)}` });
+}
+
+export async function listSent(limit = 100): Promise<InboxSentItem[]> {
+  return apiRequest({ method: 'GET', url: `/inbox/sent?limit=${limit}` });
 }
 
 export async function syncInbox(): Promise<InboxSyncResult> {
