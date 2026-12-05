@@ -16,13 +16,13 @@ const ARC_LENGTH = Math.PI * R; // semicircle
 
 /**
  * A half-circle score dial. The value is always shown as text in the middle,
- * so it never relies on the arc alone. Tuned for dark cards.
+ * so it never relies on the arc alone. Tuned for light cards.
  */
 export function SemiGauge({
   value,
   label,
   sublabel,
-  color = '#34d399',
+  color = '#10b981',
   gradientId = 'gaugeStroke',
 }: SemiGaugeProps) {
   const pct = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
@@ -45,7 +45,7 @@ export function SemiGauge({
           <path
             d={`M ${CX - R} ${CY} A ${R} ${R} 0 0 1 ${CX + R} ${CY}`}
             fill="none"
-            stroke="rgba(255,255,255,0.12)"
+            stroke="rgba(17,24,39,0.08)"
             strokeWidth={12}
             strokeLinecap="round"
           />
@@ -57,18 +57,23 @@ export function SemiGauge({
             strokeLinecap="round"
             strokeDasharray={`${filled} ${ARC_LENGTH}`}
           />
-          <circle cx={knobX} cy={knobY} r={7} fill="#ffffff" />
-          <circle cx={knobX} cy={knobY} r={3.5} fill={color} />
-          <text x={CX} y={86} textAnchor="middle" className="fill-white" style={{ fontSize: 30, fontWeight: 600 }}>
+          <circle cx={knobX} cy={knobY} r={7} fill="#ffffff" stroke={color} strokeWidth={2} />
+          <circle cx={knobX} cy={knobY} r={3} fill={color} />
+          <text
+            x={CX}
+            y={86}
+            textAnchor="middle"
+            style={{ fontSize: 30, fontWeight: 600, fill: '#111827' }}
+          >
             {Math.round(pct)}
           </text>
-          <text x={CX} y={104} textAnchor="middle" style={{ fontSize: 11, fill: 'rgba(255,255,255,0.55)' }}>
+          <text x={CX} y={104} textAnchor="middle" style={{ fontSize: 11, fill: 'rgba(17,24,39,0.45)' }}>
             / 100
           </text>
         </svg>
       </div>
-      <p className="mt-1 text-sm font-medium text-white">{label}</p>
-      {sublabel && <p className="text-xs text-white/55">{sublabel}</p>}
+      <p className="mt-1 text-sm font-medium text-gray-900">{label}</p>
+      {sublabel && <p className="text-xs text-gray-500">{sublabel}</p>}
     </div>
   );
 }
