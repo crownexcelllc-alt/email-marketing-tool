@@ -22,8 +22,18 @@ export interface DashboardActivityItem {
   channel: DashboardActivityChannel;
 }
 
+export interface DashboardMetrics {
+  emailSent: number;
+  emailOpened: number;
+  emailClicked: number;
+  emailFailed: number;
+  whatsappSent: number;
+  whatsappDeliveredOrRead: number;
+}
+
 export interface DashboardOverview {
   totals: DashboardTotals;
+  metrics: DashboardMetrics;
   quickStats: DashboardQuickStat[];
   recentActivity: DashboardActivityItem[];
 }

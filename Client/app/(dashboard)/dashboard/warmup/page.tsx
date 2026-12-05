@@ -1,12 +1,13 @@
 'use client';
 
-import { Flame, Inbox, Loader2, Play, Plus, Settings2, ShieldCheck } from 'lucide-react';
+import { Flame, Inbox, Loader2, Mails, Play, Plus, Settings2, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { SenderAccountFormDialog } from '@/components/sender-accounts/sender-account-form-dialog';
 import { StatCard } from '@/components/dashboard/stat-card';
 import { WarmupActivityLog } from '@/components/warmup/warmup-activity-log';
 import { WarmupConfigDialog } from '@/components/warmup/warmup-config-dialog';
+import { WarmupMailboxDialog } from '@/components/warmup/warmup-mailbox-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -51,6 +52,8 @@ export default function WarmupPage() {
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [configSender, setConfigSender] = useState<WarmupSender | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [mailSender, setMailSender] = useState<WarmupSender | null>(null);
+  const [isMailOpen, setIsMailOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isSavingSender, setIsSavingSender] = useState(false);
   const [events, setEvents] = useState<WarmupActivityItem[]>([]);
@@ -143,6 +146,11 @@ export default function WarmupPage() {
   const openConfig = (sender: WarmupSender) => {
     setConfigSender(sender);
     setIsDialogOpen(true);
+  };
+
+  const openMail = (sender: WarmupSender) => {
+    setMailSender(sender);
+    setIsMailOpen(true);
   };
 
   // Add a new email sender straight from the warm-up page (needs 2+ to run the
@@ -317,6 +325,15 @@ export default function WarmupPage() {
                           size="sm"
                           variant="outline"
                           className="h-8 border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+                          onClick={() => openMail(sender)}
+                        >
+                          <Mails className="mr-1.5 h-3.5 w-3.5" />
+                          View mail
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
                           onClick={() => openConfig(sender)}
                         >
                           <Settings2 className="mr-1.5 h-3.5 w-3.5" />
@@ -353,6 +370,8 @@ export default function WarmupPage() {
         cycleIntervalMinutes={overview?.cycleIntervalMinutes ?? 180}
         loading={eventsLoading}
       />
+
+      <WarmupMailboxDialog sender={mailSender} open={isMailOpen} onOpenChange={setIsMailOpen} />
 
       <WarmupConfigDialog
         sender={configSender}

@@ -58,6 +58,24 @@ export interface WarmupActivityItem {
   peerName: string | null;
 }
 
+export interface WarmupMailItem {
+  id: string;
+  eventType: WarmupEventType;
+  subject: string;
+  peerName: string | null;
+  peerEmail: string | null;
+  detail: string;
+  createdAt: string;
+}
+
+export interface WarmupMailbox {
+  senderId: string;
+  senderName: string;
+  senderEmail: string | null;
+  outgoing: WarmupMailItem[];
+  incoming: WarmupMailItem[];
+}
+
 export interface UpdateWarmupPayload {
   enabled?: boolean;
   rampStartVolume?: number;
@@ -98,4 +116,11 @@ export async function runWarmupNow(): Promise<{ sendJobs: number; scanJobs: numb
 
 export async function getWarmupEvents(): Promise<WarmupActivityItem[]> {
   return apiRequest<WarmupActivityItem[]>({ method: 'GET', url: '/warmup/events' });
+}
+
+export async function getWarmupMailbox(id: string, limit = 50): Promise<WarmupMailbox> {
+  return apiRequest<WarmupMailbox>({
+    method: 'GET',
+    url: `/warmup/senders/${id}/mail?limit=${limit}`,
+  });
 }

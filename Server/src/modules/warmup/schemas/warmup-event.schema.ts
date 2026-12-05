@@ -25,6 +25,14 @@ export class WarmupEvent {
   @Prop({ default: '' })
   detail!: string;
 
+  /** Subject line of the warmup email this event refers to (when known). */
+  @Prop({ default: '' })
+  subject!: string;
+
+  /** Counterpart address: the recipient of a send, or the author of a receipt. */
+  @Prop({ default: '' })
+  peerEmail!: string;
+
   createdAt?: Date;
   updatedAt?: Date;
 }

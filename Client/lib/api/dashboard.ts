@@ -366,6 +366,14 @@ export async function getDashboardOverview(): Promise<DashboardOverview> {
 
   return {
     totals,
+    metrics: {
+      emailSent: snapshot.emailSent,
+      emailOpened: snapshot.emailOpened,
+      emailClicked: snapshot.emailClicked,
+      emailFailed: snapshot.emailFailed,
+      whatsappSent: snapshot.whatsappSent,
+      whatsappDeliveredOrRead: snapshot.whatsappDeliveredOrRead,
+    },
     quickStats,
     recentActivity,
   };

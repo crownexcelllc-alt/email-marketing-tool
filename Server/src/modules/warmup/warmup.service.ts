@@ -50,6 +50,32 @@ export interface WarmupActivityItem {
   peerName: string | null;
 }
 
+/** From-address + subject captured while scanning a mailbox. */
+interface WarmupMailMeta {
+  from: string;
+  subject: string;
+}
+
+/** One message row in a mailbox's Outgoing/Incoming view. */
+export interface WarmupMailItem {
+  id: string;
+  eventType: WarmupEventType;
+  subject: string;
+  peerName: string | null;
+  peerEmail: string | null;
+  detail: string;
+  createdAt: string;
+}
+
+/** A single mailbox's warm-up mail, split by direction. */
+export interface WarmupMailbox {
+  senderId: string;
+  senderName: string;
+  senderEmail: string | null;
+  outgoing: WarmupMailItem[];
+  incoming: WarmupMailItem[];
+}
+
 /** Natural-sounding warmup content. Subject + body are picked at random and a
  *  unique tag is appended so no two warmup emails are byte-identical. */
 const WARMUP_SUBJECTS = [
@@ -168,6 +194,86 @@ export class WarmupService {
         peerName: peer?.name ?? null,
       };
     });
+  }
+
+  /** One mailbox's warm-up mail, split into Outgoing (sends/replies) and
+   *  Incoming (inbox receipts + spam rescues). Powers the per-inbox detail view. */
+  async listMailbox(senderAccountId: string, authUser: AuthUser, limit = 50): Promise<WarmupMailbox> {
+    const workspaceId = this.resolveWorkspaceId(authUser);
+    const sender = await this.senderAccountModel
+      .findOne({
+        _id: this.toObjectId(senderAccountId),
+        workspaceId,
+        channelType: SenderChannelType.EMAIL,
+      })
+      .select('name email.email')
+      .lean()
+      .exec();
+
+    if (!sender) {
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'SENDER_ACCOUNT_NOT_FOUND',
+        'Email sender account not found',
+      );
+    }
+
+    const capped = Math.min(Math.max(Math.trunc(limit) || 50, 1), 200);
+    const OUTGOING = [
+      WarmupEventType.SENT,
+      WarmupEventType.REPLIED,
+      WarmupEventType.SEND_FAILED,
+    ];
+    const INCOMING = [WarmupEventType.RECEIVED_INBOX, WarmupEventType.RESCUED_FROM_SPAM];
+
+    const [outgoingEvents, incomingEvents] = await Promise.all([
+      this.warmupEventModel
+        .find({ workspaceId, senderAccountId: sender._id, eventType: { $in: OUTGOING } })
+        .sort({ createdAt: -1 })
+        .limit(capped)
+        .lean()
+        .exec(),
+      this.warmupEventModel
+        .find({ workspaceId, senderAccountId: sender._id, eventType: { $in: INCOMING } })
+        .sort({ createdAt: -1 })
+        .limit(capped)
+        .lean()
+        .exec(),
+    ]);
+
+    // Resolve any peer account names in one lookup (SENT events carry a peer id).
+    const peerIds = new Set<string>();
+    for (const event of [...outgoingEvents, ...incomingEvents]) {
+      if (event.peerAccountId) peerIds.add(String(event.peerAccountId));
+    }
+    const peers = peerIds.size
+      ? await this.senderAccountModel
+          .find({ _id: { $in: [...peerIds].map((id) => new Types.ObjectId(id)) } })
+          .select('name')
+          .lean()
+          .exec()
+      : [];
+    const nameById = new Map<string, string>();
+    for (const peer of peers) nameById.set(String(peer._id), peer.name);
+
+    type LeanEvent = (typeof outgoingEvents)[number];
+    const toItem = (event: LeanEvent): WarmupMailItem => ({
+      id: String(event._id),
+      eventType: event.eventType,
+      subject: event.subject ?? '',
+      peerName: event.peerAccountId ? (nameById.get(String(event.peerAccountId)) ?? null) : null,
+      peerEmail: event.peerEmail || null,
+      detail: event.detail ?? '',
+      createdAt: (event.createdAt ?? new Date()).toISOString(),
+    });
+
+    return {
+      senderId: String(sender._id),
+      senderName: sender.name,
+      senderEmail: sender.email?.email ?? null,
+      outgoing: outgoingEvents.map(toItem),
+      incoming: incomingEvents.map(toItem),
+    };
   }
 
   async updateConfig(
@@ -421,14 +527,20 @@ export class WarmupService {
         headers: { [WARMUP_HEADER]: sender.workspaceId.toString() },
       });
 
-      await this.recordEvent(sender, WarmupEventType.SENT, peer._id);
+      await this.recordEvent(sender, WarmupEventType.SENT, peer._id, '', {
+        subject,
+        peerEmail: peer.email.email,
+      });
       await this.senderAccountModel
         .updateOne({ _id: sender._id }, { $inc: { 'warmup.stats.totalSent': 1 } })
         .exec();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'warmup send failed';
       this.logger.warn(`Warmup send failed sender=${payload.senderAccountId}: ${message}`);
-      await this.recordEvent(sender, WarmupEventType.SEND_FAILED, peer._id, message);
+      await this.recordEvent(sender, WarmupEventType.SEND_FAILED, peer._id, message, {
+        subject,
+        peerEmail: peer.email.email,
+      });
     }
   }
 
@@ -445,8 +557,8 @@ export class WarmupService {
     const replyRate = sender.warmup?.replyRatePercent ?? WARMUP_DEFAULTS.replyRatePercent;
 
     const client = this.buildImapClient(sender);
-    let inboxCount = 0;
-    let rescuedCount = 0;
+    const inboxMessages: WarmupMailMeta[] = [];
+    const rescuedMessages: WarmupMailMeta[] = [];
     let repliedCount = 0;
 
     try {
@@ -463,10 +575,11 @@ export class WarmupService {
         for (const uid of (uids || []).slice(-50)) {
           const msg = await client.fetchOne(uid, { envelope: true }, { uid: true });
           await client.messageFlagsAdd(uid, ['\\Seen', '\\Flagged'], { uid: true });
-          inboxCount++;
 
           const fromAddr = msg ? msg.envelope?.from?.[0]?.address : undefined;
           const subject = msg ? msg.envelope?.subject : undefined;
+          inboxMessages.push({ from: fromAddr ?? '', subject: subject ?? '' });
+
           if (fromAddr && Math.random() * 100 < replyRate) {
             const replied = await this.sendReply(sender, fromAddr, subject ?? 'Re:');
             if (replied) repliedCount++;
@@ -488,15 +601,21 @@ export class WarmupService {
           )) as number[] | false;
 
           if (uids && uids.length) {
+            for (const uid of uids.slice(-50)) {
+              const msg = await client.fetchOne(uid, { envelope: true }, { uid: true });
+              rescuedMessages.push({
+                from: msg ? (msg.envelope?.from?.[0]?.address ?? '') : '',
+                subject: msg ? (msg.envelope?.subject ?? '') : '',
+              });
+            }
             await client.messageMove(uids, 'INBOX', { uid: true });
-            rescuedCount += uids.length;
           }
         } finally {
           spamLock.release();
         }
       }
 
-      await this.applyScanResults(sender, inboxCount, rescuedCount, repliedCount);
+      await this.applyScanResults(sender, inboxMessages, rescuedMessages, repliedCount);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'warmup scan failed';
       this.logger.warn(`Warmup scan failed sender=${payload.senderAccountId}: ${message}`);
@@ -556,7 +675,10 @@ export class WarmupService {
         text: 'Thanks — got it, that works for me. Appreciate the quick reply!',
         headers: { [WARMUP_HEADER]: sender.workspaceId.toString() },
       });
-      await this.recordEvent(sender, WarmupEventType.REPLIED, null);
+      await this.recordEvent(sender, WarmupEventType.REPLIED, null, '', {
+        subject,
+        peerEmail: toAddress,
+      });
       return true;
     } catch {
       return false;
@@ -565,15 +687,24 @@ export class WarmupService {
 
   private async applyScanResults(
     sender: SenderAccountDocument,
-    inboxCount: number,
-    rescuedCount: number,
+    inboxMessages: WarmupMailMeta[],
+    rescuedMessages: WarmupMailMeta[],
     repliedCount: number,
   ): Promise<void> {
-    for (let i = 0; i < inboxCount; i++) {
-      await this.recordEvent(sender, WarmupEventType.RECEIVED_INBOX, null);
+    const inboxCount = inboxMessages.length;
+    const rescuedCount = rescuedMessages.length;
+
+    for (const msg of inboxMessages) {
+      await this.recordEvent(sender, WarmupEventType.RECEIVED_INBOX, null, '', {
+        subject: msg.subject,
+        peerEmail: msg.from,
+      });
     }
-    for (let i = 0; i < rescuedCount; i++) {
-      await this.recordEvent(sender, WarmupEventType.RESCUED_FROM_SPAM, null);
+    for (const msg of rescuedMessages) {
+      await this.recordEvent(sender, WarmupEventType.RESCUED_FROM_SPAM, null, '', {
+        subject: msg.subject,
+        peerEmail: msg.from,
+      });
     }
 
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
@@ -617,6 +748,7 @@ export class WarmupService {
     eventType: WarmupEventType,
     peerAccountId: Types.ObjectId | null,
     detail = '',
+    extra: { subject?: string; peerEmail?: string } = {},
   ): Promise<void> {
     await this.warmupEventModel.create({
       workspaceId: sender.workspaceId,
@@ -624,6 +756,8 @@ export class WarmupService {
       peerAccountId,
       eventType,
       detail: detail.slice(0, 300),
+      subject: (extra.subject ?? '').slice(0, 200),
+      peerEmail: (extra.peerEmail ?? '').slice(0, 200),
     });
   }
 

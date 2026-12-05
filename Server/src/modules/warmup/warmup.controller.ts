@@ -23,6 +23,16 @@ export class WarmupController {
     return this.warmupService.listEvents(authUser, limit ? Number(limit) : 50);
   }
 
+  /** One mailbox's warm-up mail, split into Outgoing and Incoming. */
+  @Get('senders/:id/mail')
+  mailbox(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @CurrentUser() authUser: AuthUser,
+    @Query('limit') limit?: string,
+  ) {
+    return this.warmupService.listMailbox(id, authUser, limit ? Number(limit) : 50);
+  }
+
   /** Enable/disable warmup, tune the ramp, or attach IMAP credentials. */
   @Patch('senders/:id')
   update(
