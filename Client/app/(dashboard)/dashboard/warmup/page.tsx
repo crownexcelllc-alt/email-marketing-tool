@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { SenderAccountFormDialog } from '@/components/sender-accounts/sender-account-form-dialog';
 import { StatCard } from '@/components/dashboard/stat-card';
 import { WarmupActivityLog } from '@/components/warmup/warmup-activity-log';
+import { WarmupAddEmailDialog } from '@/components/warmup/warmup-add-email-dialog';
 import { WarmupConfigDialog } from '@/components/warmup/warmup-config-dialog';
 import { WarmupMailboxGrid } from '@/components/warmup/warmup-mailbox-grid';
 import { Badge } from '@/components/ui/badge';
@@ -53,6 +54,7 @@ export default function WarmupPage() {
   const [configSender, setConfigSender] = useState<WarmupSender | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isSavingSender, setIsSavingSender] = useState(false);
   const [events, setEvents] = useState<WarmupActivityItem[]>([]);
   const [eventsLoading, setEventsLoading] = useState(true);
@@ -146,14 +148,29 @@ export default function WarmupPage() {
     setIsDialogOpen(true);
   };
 
-  // Add a new email sender straight from the warm-up page (needs 2+ to run the
-  // pool). Reuses the Sender Accounts form; a new inbox shows up here once saved.
+  // Add an existing sender account to the warm-up pool (the picker).
+  const handleAddExisting = async (senderId: string) => {
+    setIsSavingSender(true);
+    try {
+      await updateWarmupSender(senderId, { enabled: true });
+      toast.success('Added to warm-up.');
+      setIsAddOpen(false);
+      await load();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setIsSavingSender(false);
+    }
+  };
+
+  // Create a brand-new email sender straight from the warm-up page (needs 2+ to
+  // run the pool). Reuses the Sender Accounts form; the inbox shows up once saved.
   const handleAddSender = async (values: SenderAccountFormValues) => {
     setIsSavingSender(true);
     try {
       await createSenderAccount(values);
       toast.success('Email sender added.');
-      setIsAddOpen(false);
+      setIsCreateOpen(false);
       await load();
     } catch (error) {
       toast.error(errorMessage(error));
@@ -368,9 +385,21 @@ export default function WarmupPage() {
         onSaved={load}
       />
 
-      <SenderAccountFormDialog
+      <WarmupAddEmailDialog
         open={isAddOpen}
         onOpenChange={setIsAddOpen}
+        senders={overview?.senders ?? []}
+        onAddExisting={handleAddExisting}
+        onCreateNew={() => {
+          setIsAddOpen(false);
+          setIsCreateOpen(true);
+        }}
+        isSubmitting={isSavingSender}
+      />
+
+      <SenderAccountFormDialog
+        open={isCreateOpen}
+        onOpenChange={setIsCreateOpen}
         onSubmit={handleAddSender}
         isSubmitting={isSavingSender}
       />
