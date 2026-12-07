@@ -198,7 +198,11 @@ export class WarmupService {
 
   /** One mailbox's warm-up mail, split into Outgoing (sends/replies) and
    *  Incoming (inbox receipts + spam rescues). Powers the per-inbox detail view. */
-  async listMailbox(senderAccountId: string, authUser: AuthUser, limit = 50): Promise<WarmupMailbox> {
+  async listMailbox(
+    senderAccountId: string,
+    authUser: AuthUser,
+    limit = 50,
+  ): Promise<WarmupMailbox> {
     const workspaceId = this.resolveWorkspaceId(authUser);
     const sender = await this.senderAccountModel
       .findOne({
@@ -219,11 +223,7 @@ export class WarmupService {
     }
 
     const capped = Math.min(Math.max(Math.trunc(limit) || 50, 1), 200);
-    const OUTGOING = [
-      WarmupEventType.SENT,
-      WarmupEventType.REPLIED,
-      WarmupEventType.SEND_FAILED,
-    ];
+    const OUTGOING = [WarmupEventType.SENT, WarmupEventType.REPLIED, WarmupEventType.SEND_FAILED];
     const INCOMING = [WarmupEventType.RECEIVED_INBOX, WarmupEventType.RESCUED_FROM_SPAM];
 
     const [outgoingEvents, incomingEvents] = await Promise.all([
@@ -534,6 +534,23 @@ export class WarmupService {
       await this.senderAccountModel
         .updateOne({ _id: sender._id }, { $inc: { 'warmup.stats.totalSent': 1 } })
         .exec();
+
+      // Scan the recipient shortly after, so the received mail shows up without
+      // waiting for the next staggered cycle scan. Deduped per ~2-minute bucket
+      // so a burst of sends to the same inbox triggers just one prompt scan.
+      if (peer.imap) {
+        const bucket = Math.floor(Date.now() / 120_000);
+        await this.warmupQueue.add(
+          WARMUP_JOB_NAMES.SCAN,
+          { senderAccountId: peer._id.toString() },
+          {
+            delay: 60_000,
+            jobId: `warmup-scan-soon-${peer._id.toString()}-${bucket}`,
+            removeOnComplete: 500,
+            removeOnFail: 500,
+          },
+        );
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'warmup send failed';
       this.logger.warn(`Warmup send failed sender=${payload.senderAccountId}: ${message}`);
@@ -567,8 +584,10 @@ export class WarmupService {
       // 1) Inbox: mark warmup mail read + flagged, and reply to some of it.
       const inboxLock = await client.getMailboxLock('INBOX');
       try {
+        // Only *unseen* warm-up mail, so repeated/prompt scans don't re-count or
+        // re-reply to messages already handled. We mark them \Seen below.
         const uids = (await client.search(
-          { header: { [WARMUP_HEADER]: token }, since },
+          { header: { [WARMUP_HEADER]: token }, since, seen: false },
           { uid: true },
         )) as number[] | false;
 
