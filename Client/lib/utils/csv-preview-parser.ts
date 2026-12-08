@@ -285,3 +285,39 @@ export async function extractEmailsFromCsv(file: File): Promise<string[]> {
 
   return Array.from(new Set(emails));
 }
+
+// ---------------------------------------------------------------------------
+// Email-only filter — rebuilds the CSV keeping only rows that have an email
+// ---------------------------------------------------------------------------
+function escapeCsvCell(value: string): string {
+  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+/**
+ * Returns a new CSV File containing only the data rows whose email column is
+ * non-empty — used when the user chooses "only import contacts with an email".
+ * The header row and every column are preserved verbatim. If the file has no
+ * recognisable email column, only the header is kept (nothing to import).
+ */
+export async function filterCsvToRowsWithEmail(file: File): Promise<File> {
+  const text = await file.text();
+  const rows = tokenizeCsv(text);
+  if (rows.length < 2) return file;
+
+  const headers = rows[0];
+  const emailCol = headers.findIndex((h) => EMAIL_KEYS.includes(h.toLowerCase().trim()));
+
+  const kept: string[][] = [headers];
+  if (emailCol !== -1) {
+    for (let i = 1; i < rows.length; i += 1) {
+      const cell = (rows[i][emailCol] ?? '').trim();
+      if (cell && cell !== '-' && cell.toLowerCase() !== 'n/a') {
+        kept.push(rows[i]);
+      }
+    }
+  }
+
+  const csv = kept.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+  const name = `${file.name.replace(/\.csv$/i, '')}-with-email.csv`;
+  return new File([csv], name, { type: 'text/csv' });
+}

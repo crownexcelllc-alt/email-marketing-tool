@@ -10,6 +10,7 @@ import { ImportResultsView } from '@/components/contacts/import-results-view';
 import { importContacts, getContactCategorySummary } from '@/lib/api/contacts';
 import { HttpClientError } from '@/lib/api/errors';
 import { consumePendingImport, clearPendingImport } from '@/lib/utils/csv-import-store';
+import { filterCsvToRowsWithEmail } from '@/lib/utils/csv-preview-parser';
 import type { ContactsImportResult } from '@/lib/types/contact';
 import type { CsvPreviewResult } from '@/lib/utils/csv-preview-parser';
 
@@ -53,10 +54,14 @@ export default function ImportPreviewPage() {
     router.push('/dashboard/contacts');
   };
 
-  const handleStartImport = async (category?: string, importName?: string) => {
+  const handleStartImport = async (
+    category?: string,
+    importName?: string,
+    onlyWithEmail?: boolean,
+  ) => {
     const file = fileRef.current;
     if (!file) {
-      toast.error('No file found. Please re-select your CSV and try again.');
+      toast.error('No file found. Please re-select your file and try again.');
       return;
     }
 
@@ -64,7 +69,9 @@ export default function ImportPreviewPage() {
 
     toast.info('Starting import — please wait while the server processes the data...');
     try {
-      const completed = await importContacts(file, category, importName);
+      // When "only with email" is on, upload a CSV with just the email rows.
+      const fileToUpload = onlyWithEmail ? await filterCsvToRowsWithEmail(file) : file;
+      const completed = await importContacts(fileToUpload, category, importName);
       clearPendingImport();
 
       // Store the result and show the Results button/modal — don't auto-navigate

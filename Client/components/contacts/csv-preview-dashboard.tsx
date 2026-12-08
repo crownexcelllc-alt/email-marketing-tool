@@ -96,7 +96,7 @@ interface CsvPreviewDashboardProps {
   result: CsvPreviewResult;
   isImporting: boolean;
   categories: string[];
-  onStartImport: (category?: string, importName?: string) => void;
+  onStartImport: (category?: string, importName?: string, onlyWithEmail?: boolean) => void;
   onCancel: () => void;
 }
 
@@ -129,9 +129,19 @@ export function CsvPreviewDashboard({
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [importName, setImportName] = useState(fileName);
+  const [onlyWithEmail, setOnlyWithEmail] = useState(false);
   const PAGE_SIZE = 20;
 
   const importableCount = result.counts.valid + result.counts.missing_fields;
+  const emailImportableCount = useMemo(
+    () =>
+      result.rows.filter(
+        (r) => (r.status === 'valid' || r.status === 'missing_fields') && !!r.email,
+      ).length,
+    [result.rows],
+  );
+  const effectiveImportable = onlyWithEmail ? emailImportableCount : importableCount;
+  const withoutEmailSkipped = importableCount - emailImportableCount;
 
   const tiles: StatTile[] = [
     { id: 'all', label: 'Total rows', count: result.total, icon: List, accent: 'zinc' },
@@ -229,9 +239,15 @@ export function CsvPreviewDashboard({
             </span>
             <span className="text-zinc-300">•</span>
             <span>
-              <span className="font-semibold text-emerald-600">{importableCount}</span> will be
+              <span className="font-semibold text-emerald-600">{effectiveImportable}</span> will be
               imported
             </span>
+            {onlyWithEmail && withoutEmailSkipped > 0 && (
+              <>
+                <span className="text-zinc-300">•</span>
+                <span>{withoutEmailSkipped} without email skipped</span>
+              </>
+            )}
             {result.counts.duplicate > 0 && (
               <>
                 <span className="text-zinc-300">•</span>
@@ -245,6 +261,29 @@ export function CsvPreviewDashboard({
               </>
             )}
           </div>
+
+          {/* Email-only toggle */}
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 accent-emerald-600"
+              checked={onlyWithEmail}
+              onChange={(e) => setOnlyWithEmail(e.target.checked)}
+              disabled={isImporting}
+            />
+            <span>
+              <span className="block text-sm font-medium text-zinc-900">
+                Only import contacts that have an email address
+              </span>
+              <span className="block text-xs text-zinc-600">
+                Skips phone/website-only leads.{' '}
+                <span className="font-medium text-zinc-900">
+                  {emailImportableCount.toLocaleString()}
+                </span>{' '}
+                of {importableCount.toLocaleString()} importable rows have an email.
+              </span>
+            </span>
+          </label>
 
           {/* form row */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
@@ -287,9 +326,13 @@ export function CsvPreviewDashboard({
               </Button>
               <Button
                 onClick={() =>
-                  onStartImport(selectedCategory || undefined, importName.trim() || fileName)
+                  onStartImport(
+                    selectedCategory || undefined,
+                    importName.trim() || fileName,
+                    onlyWithEmail,
+                  )
                 }
-                disabled={isImporting || importableCount === 0}
+                disabled={isImporting || effectiveImportable === 0}
                 className="bg-emerald-600 text-white hover:bg-emerald-500"
               >
                 {isImporting ? (
