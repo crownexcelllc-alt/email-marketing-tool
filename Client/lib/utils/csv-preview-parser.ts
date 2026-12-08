@@ -156,7 +156,6 @@ function classifyRow(
   const category = resolveValue(record, CATEGORY_KEYS);
 
   const hasEmail = !!email;
-  const hasName = !!name;
   const hasIdentifier = !!(name || company || email || phone);
   const isBlank = !hasIdentifier;
 
@@ -166,21 +165,19 @@ function classifyRow(
   if (isBlank) {
     status = 'skipped';
     reason = 'Row is empty';
-  } else if (!hasEmail) {
-    status = 'rejected';
-    reason = 'Email is required';
-  } else if (isDuplicate) {
+  } else if (hasEmail && isDuplicate) {
     status = 'duplicate';
     reason = 'Duplicate email';
-  } else if (isServerDuplicate) {
+  } else if (hasEmail && isServerDuplicate) {
     status = 'duplicate';
     reason = 'Contact already exists';
   } else {
-    // Email is present (Name is optional)
-    const isMissingOptional = !phone || !company || !category || !name;
+    // Importable as long as there's an identifier (name / company / phone / email).
+    // Email-less leads (e.g. maps scrapes: phone + website only) are kept, not rejected.
+    const isMissingOptional = !hasEmail || !phone || !company || !category || !name;
     if (isMissingOptional) {
       status = 'missing_fields';
-      reason = 'Missing optional fields';
+      reason = hasEmail ? 'Missing optional fields' : 'No email (phone/website lead)';
     } else {
       status = 'valid';
       reason = 'Ready to import';

@@ -18,6 +18,73 @@ export interface ParsedContactCsvRow {
   source?: ContactSource;
 }
 
+/**
+ * Header keys (normalized to lowercase) that are already mapped to a dedicated
+ * contact field or an explicit custom field. Any column NOT in this set is
+ * preserved verbatim in customFields under its original header, so the import
+ * adapts to arbitrary lead files (Website, Address, Rating, Lat/Lng, Source URL,
+ * Collected At, …) without dropping data.
+ */
+const CONSUMED_HEADER_KEYS = new Set<string>([
+  // names
+  'name',
+  'fullname',
+  'full_name',
+  'full name',
+  'contact name',
+  'contactname',
+  'firstname',
+  'first_name',
+  'lastname',
+  'last_name',
+  // email
+  'email',
+  'email address',
+  'email_address',
+  'e-mail',
+  'mail',
+  'emailaddress',
+  // phone
+  'phone',
+  'telephone',
+  'phone number',
+  'tel',
+  'cell',
+  'mobile',
+  'mobile number',
+  'mobile_number',
+  'additional number',
+  'additionalnumber',
+  'additional_number',
+  'phonenumber',
+  'phone_number',
+  // company
+  'company',
+  'organization',
+  'org',
+  'business',
+  // category / labels
+  'category',
+  'categories',
+  'group',
+  'groups',
+  'type',
+  'labels',
+  'label',
+  'tags',
+  // already captured into custom fields explicitly
+  'city',
+  'country',
+  'designation',
+  'desigination',
+  'department',
+  'source',
+  // structured custom fields + notes
+  'customfields',
+  'custom_fields',
+  'notes',
+]);
+
 @Injectable()
 export class ContactsImportService {
   parseCsv(
@@ -55,8 +122,12 @@ export class ContactsImportService {
   ): ParsedContactCsvRow {
     const normalizedRecord = this.normalizeRecordKeys(record);
 
-    const parsedCategory = this.parseList(this.readValue(normalizedRecord, ['category', 'categories', 'group', 'groups', 'type']));
-    const parsedLabels = this.parseList(this.readValue(normalizedRecord, ['labels', 'label', 'tags']));
+    const parsedCategory = this.parseList(
+      this.readValue(normalizedRecord, ['category', 'categories', 'group', 'groups', 'type']),
+    );
+    const parsedLabels = this.parseList(
+      this.readValue(normalizedRecord, ['labels', 'label', 'tags']),
+    );
     const firstName = this.readValue(normalizedRecord, ['firstname', 'first_name']);
     const lastName = this.readValue(normalizedRecord, ['lastname', 'last_name']);
     const fullNameFromColumns = this.readValue(normalizedRecord, [
@@ -68,9 +139,19 @@ export class ContactsImportService {
     ]);
     const fullNameFromSplitNames = [firstName, lastName].filter(Boolean).join(' ').trim();
     const fullName = fullNameFromColumns ?? (fullNameFromSplitNames || undefined);
-    const telephone = this.readValue(normalizedRecord, ['telephone', 'phone', 'phone number', 'tel', 'cell']);
+    const telephone = this.readValue(normalizedRecord, [
+      'telephone',
+      'phone',
+      'phone number',
+      'tel',
+      'cell',
+    ]);
     const mobile = this.readValue(normalizedRecord, ['mobile', 'mobile number', 'mobile_number']);
-    const additionalNumber = this.readValue(normalizedRecord, ['additional number', 'additionalnumber', 'additional_number']);
+    const additionalNumber = this.readValue(normalizedRecord, [
+      'additional number',
+      'additionalnumber',
+      'additional_number',
+    ]);
     const city = this.readValue(normalizedRecord, ['city']);
     const country = this.readValue(normalizedRecord, ['country']);
     const designation = this.readValue(normalizedRecord, ['designation', 'desigination']);
@@ -82,7 +163,14 @@ export class ContactsImportService {
       firstName,
       lastName,
       fullName,
-      email: this.readValue(normalizedRecord, ['email', 'email address', 'email_address', 'e-mail', 'mail', 'emailaddress']),
+      email: this.readValue(normalizedRecord, [
+        'email',
+        'email address',
+        'email_address',
+        'e-mail',
+        'mail',
+        'emailaddress',
+      ]),
       phone:
         mobile ??
         telephone ??
@@ -92,9 +180,13 @@ export class ContactsImportService {
       category: parsedCategory?.[0],
       labels: parsedLabels,
       customFields: this.buildCustomFields({
-        parsedJsonCustomFields: this.parseCustomFields(
-          this.readValue(normalizedRecord, ['customfields', 'custom_fields']),
-        ),
+        parsedJsonCustomFields: {
+          // Preserve every unmapped column (Website, Address, Rating, Lat/Lng, …).
+          ...this.collectUnmappedColumns(record),
+          ...(this.parseCustomFields(
+            this.readValue(normalizedRecord, ['customfields', 'custom_fields']),
+          ) ?? {}),
+        },
         telephone,
         mobile,
         additionalNumber,
@@ -150,6 +242,31 @@ export class ContactsImportService {
     }
 
     return Object.keys(customFields).length ? customFields : undefined;
+  }
+
+  /**
+   * Returns every column not already mapped to a contact field, keyed by its
+   * original header (e.g. "Website", "Source URL", "Collected At"), so arbitrary
+   * lead-file columns are kept in customFields instead of being dropped.
+   */
+  private collectUnmappedColumns(record: Record<string, unknown>): Record<string, string> {
+    const extra: Record<string, string> = {};
+
+    for (const [rawKey, rawValue] of Object.entries(record)) {
+      const header = (rawKey ?? '').trim();
+      if (!header || CONSUMED_HEADER_KEYS.has(header.toLowerCase())) {
+        continue;
+      }
+
+      const value = typeof rawValue === 'string' ? rawValue.trim() : String(rawValue ?? '').trim();
+      if (!value) {
+        continue;
+      }
+
+      extra[header] = value;
+    }
+
+    return extra;
   }
 
   private normalizeRecordKeys(record: Record<string, unknown>): Record<string, string> {

@@ -48,7 +48,13 @@ interface ContactWriteInput {
   notes?: string;
 }
 
-interface BuildContactPayloadOptions {}
+interface BuildContactPayloadOptions {
+  /**
+   * CSV import leniency: allow a contact with no email (phone/website-only leads)
+   * and drop a malformed email rather than rejecting the whole row.
+   */
+  allowMissingEmail?: boolean;
+}
 
 @Injectable()
 export class ContactsService {
@@ -64,9 +70,7 @@ export class ContactsService {
 
   async checkDuplicates(dto: CheckDuplicatesDto, authUser: AuthUser): Promise<string[]> {
     const workspaceId = await this.resolveWorkspaceId(authUser);
-    const normalizedEmails = dto.emails
-      .map((e) => (e || '').toLowerCase().trim())
-      .filter(Boolean);
+    const normalizedEmails = dto.emails.map((e) => (e || '').toLowerCase().trim()).filter(Boolean);
 
     if (normalizedEmails.length === 0) return [];
 
@@ -163,7 +167,8 @@ export class ContactsService {
 
     return {
       category,
-      modified: (clearCategoryResult.modifiedCount ?? 0) + (pullLabelsTagsResult.modifiedCount ?? 0),
+      modified:
+        (clearCategoryResult.modifiedCount ?? 0) + (pullLabelsTagsResult.modifiedCount ?? 0),
     };
   }
 
@@ -223,11 +228,7 @@ export class ContactsService {
                 $or: [{ category: '' }, { category: null }, { category: { $exists: false } }],
               },
               {
-                $or: [
-                  { labels: { $exists: false } },
-                  { labels: { $size: 0 } },
-                  { 'labels.0': '' },
-                ],
+                $or: [{ labels: { $exists: false } }, { labels: { $size: 0 } }, { 'labels.0': '' }],
               },
               { 'tags.0': categoryRegex },
             ],
@@ -465,7 +466,9 @@ export class ContactsService {
     const saved = await this.saveWithDuplicateHandling(contact);
 
     if (merged.category) {
-      await this.workspacesService.ensureCategories(contact.workspaceId.toString(), [merged.category]);
+      await this.workspacesService.ensureCategories(contact.workspaceId.toString(), [
+        merged.category,
+      ]);
     }
 
     return this.toResponse(saved);
@@ -509,11 +512,7 @@ export class ContactsService {
     const category = this.normalizeCategory(dto.category);
 
     if (!category) {
-      throw new AppException(
-        HttpStatus.BAD_REQUEST,
-        'CATEGORY_REQUIRED',
-        'Category is required',
-      );
+      throw new AppException(HttpStatus.BAD_REQUEST, 'CATEGORY_REQUIRED', 'Category is required');
     }
 
     const result = await this.contactModel
@@ -675,22 +674,25 @@ export class ContactsService {
 
     for (const row of parsed.rows) {
       try {
-        const payload = this.buildContactPayload({
-          firstName: row.firstName,
-          lastName: row.lastName,
-          fullName: row.fullName,
-          email: row.email,
-          phone: row.phone,
-          company: row.company,
-          category: dto.category || row.category,
-          labels: row.labels,
-          customFields: row.customFields,
-          notes: row.notes,
-          source: row.source,
-          emailStatus: ContactEmailStatus.UNKNOWN,
-          whatsappStatus: ContactWhatsappStatus.UNKNOWN,
-          subscriptionStatus: ContactSubscriptionStatus.SUBSCRIBED,
-        });
+        const payload = this.buildContactPayload(
+          {
+            firstName: row.firstName,
+            lastName: row.lastName,
+            fullName: row.fullName,
+            email: row.email,
+            phone: row.phone,
+            company: row.company,
+            category: dto.category || row.category,
+            labels: row.labels,
+            customFields: row.customFields,
+            notes: row.notes,
+            source: row.source,
+            emailStatus: ContactEmailStatus.UNKNOWN,
+            whatsappStatus: ContactWhatsappStatus.UNKNOWN,
+            subscriptionStatus: ContactSubscriptionStatus.SUBSCRIBED,
+          },
+          { allowMissingEmail: true },
+        );
 
         if (payload.emailNormalized) {
           const emailLower = payload.emailNormalized.toLowerCase();
@@ -700,7 +702,8 @@ export class ContactsService {
             skipped += 1;
             skippedRows.push({
               row: row.rowNumber,
-              name: this.cleanString(row.fullName) ||
+              name:
+                this.cleanString(row.fullName) ||
                 [row.firstName, row.lastName].filter(Boolean).join(' ').trim() ||
                 this.cleanString(row.email) ||
                 this.cleanString(row.phone) ||
@@ -732,9 +735,12 @@ export class ContactsService {
         invalid += 1;
         invalidRows.push({
           row: row.rowNumber,
-          reason: error instanceof AppException 
-            ? (error.getResponse() as any).message 
-            : error instanceof Error ? error.message : 'Invalid row or missing required fields',
+          reason:
+            error instanceof AppException
+              ? (error.getResponse() as any).message
+              : error instanceof Error
+                ? error.message
+                : 'Invalid row or missing required fields',
         });
       }
     }
@@ -746,7 +752,9 @@ export class ContactsService {
       } catch (bulkError: any) {
         // Handle bulkWrite duplicate key errors gracefully (e.g. from parallel import jobs)
         if (bulkError.writeErrors) {
-          const duplicateErrorsCount = bulkError.writeErrors.filter((e: any) => e.code === 11000).length;
+          const duplicateErrorsCount = bulkError.writeErrors.filter(
+            (e: any) => e.code === 11000,
+          ).length;
           created -= duplicateErrorsCount;
           skipped += duplicateErrorsCount;
         }
@@ -842,22 +850,25 @@ export class ContactsService {
     overrideCategory?: string,
     existingEmailsSet?: Set<string>,
   ): Promise<'created' | 'skipped'> {
-    const payload = this.buildContactPayload({
-      firstName: row.firstName,
-      lastName: row.lastName,
-      fullName: row.fullName,
-      email: row.email,
-      phone: row.phone,
-      company: row.company,
-      category: overrideCategory || row.category,
-      labels: row.labels,
-      customFields: row.customFields,
-      notes: row.notes,
-      source: row.source,
-      emailStatus: ContactEmailStatus.UNKNOWN,
-      whatsappStatus: ContactWhatsappStatus.UNKNOWN,
-      subscriptionStatus: ContactSubscriptionStatus.SUBSCRIBED,
-    });
+    const payload = this.buildContactPayload(
+      {
+        firstName: row.firstName,
+        lastName: row.lastName,
+        fullName: row.fullName,
+        email: row.email,
+        phone: row.phone,
+        company: row.company,
+        category: overrideCategory || row.category,
+        labels: row.labels,
+        customFields: row.customFields,
+        notes: row.notes,
+        source: row.source,
+        emailStatus: ContactEmailStatus.UNKNOWN,
+        whatsappStatus: ContactWhatsappStatus.UNKNOWN,
+        subscriptionStatus: ContactSubscriptionStatus.SUBSCRIBED,
+      },
+      { allowMissingEmail: true },
+    );
 
     if (payload.emailNormalized) {
       const emailLower = payload.emailNormalized.toLowerCase();
@@ -896,7 +907,10 @@ export class ContactsService {
     return 'created';
   }
 
-  private buildContactPayload(input: ContactWriteInput, options: BuildContactPayloadOptions = {}): {
+  private buildContactPayload(
+    input: ContactWriteInput,
+    options: BuildContactPayloadOptions = {},
+  ): {
     firstName: string;
     lastName: string;
     fullName: string;
@@ -919,28 +933,36 @@ export class ContactsService {
     const lastName = this.cleanString(input.lastName);
 
     const fullName =
-      this.cleanString(input.fullName) ||
-      [firstName, lastName].filter(Boolean).join(' ').trim();
+      this.cleanString(input.fullName) || [firstName, lastName].filter(Boolean).join(' ').trim();
 
-    const email = this.normalizeEmail(input.email);
+    let email = this.normalizeEmail(input.email);
     const phone = this.normalizePhone(input.phone);
     const labels = this.normalizeLabels(input.labels ?? []);
 
-
     if (!email) {
-      throw new AppException(HttpStatus.BAD_REQUEST, 'EMAIL_REQUIRED', 'Email is required');
-    }
-    if (!this.isValidEmail(email)) {
-      throw new AppException(HttpStatus.BAD_REQUEST, 'INVALID_EMAIL', 'A valid email address is required');
+      // Phone/website-only leads are valid on CSV import; required elsewhere.
+      if (!options.allowMissingEmail) {
+        throw new AppException(HttpStatus.BAD_REQUEST, 'EMAIL_REQUIRED', 'Email is required');
+      }
+    } else if (!this.isValidEmail(email)) {
+      if (!options.allowMissingEmail) {
+        throw new AppException(
+          HttpStatus.BAD_REQUEST,
+          'INVALID_EMAIL',
+          'A valid email address is required',
+        );
+      }
+      // Lenient import: keep the lead but drop the unusable email.
+      email = null;
     }
 
     return {
       firstName,
       lastName,
       fullName: fullName!,
-      email: email!,
+      email: email ?? '',
       phone,
-      emailNormalized: email!,
+      emailNormalized: email ?? '',
       phoneNormalized: phone,
       company: this.cleanString(input.company),
       category: this.normalizeCategory(input.category),

@@ -25,13 +25,15 @@ export class Contact {
   @Prop({ required: false, default: '', trim: true, maxlength: 160 })
   fullName!: string;
 
-  @Prop({ type: String, required: true, lowercase: true, trim: true })
+  // Optional: lead lists (e.g. from maps scrapers) are often phone/website only.
+  // The unique index below is partial ($ne: ''), so many email-less contacts coexist.
+  @Prop({ type: String, default: '', lowercase: true, trim: true })
   email!: string;
 
   @Prop({ type: String, default: null, trim: true })
   phone!: string | null;
 
-  @Prop({ type: String, required: true, select: false })
+  @Prop({ type: String, default: '', select: false })
   emailNormalized!: string;
 
   @Prop({ type: String, default: null, select: false })
