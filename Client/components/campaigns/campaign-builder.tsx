@@ -162,6 +162,11 @@ function buildRerunDefaults(campaign: Campaign): CampaignBuilderFormValues {
     sendingWindowStart: campaign.sendingWindowStart ?? '',
     sendingWindowEnd: campaign.sendingWindowEnd ?? '',
     dailyCap: campaign.dailyCap ?? undefined,
+    rampEnabled: campaign.rampEnabled ?? false,
+    rampStartCap: campaign.rampStartCap ?? 30,
+    rampStepPerDay: campaign.rampStepPerDay ?? 10,
+    rampMaxCap: campaign.rampMaxCap ?? 100,
+    mirrorToSentFolder: campaign.mirrorToSentFolder ?? false,
   };
 }
 
@@ -233,6 +238,11 @@ export function CampaignBuilder() {
       sendingWindowStart: '',
       sendingWindowEnd: '',
       dailyCap: undefined,
+      rampEnabled: false,
+      rampStartCap: 30,
+      rampStepPerDay: 10,
+      rampMaxCap: 100,
+      mirrorToSentFolder: false,
     },
   });
 
@@ -1013,7 +1023,94 @@ export function CampaignBuilder() {
                 className="border-zinc-800 bg-zinc-900 text-zinc-100"
                 placeholder="1000"
                 {...form.register('dailyCap')}
+                disabled={form.watch('rampEnabled')}
               />
+            </div>
+
+            {/* Daily ramp — auto-increasing daily volume */}
+            <div className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 sm:col-span-2">
+              <label className="flex cursor-pointer items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-700 accent-sky-500"
+                  {...form.register('rampEnabled')}
+                />
+                <span>
+                  <span className="block text-sm font-medium text-zinc-100">
+                    Auto-increase daily volume (ramp)
+                  </span>
+                  <span className="block text-xs text-zinc-400">
+                    Warm up gradually — start small and send a little more each day until every lead is
+                    reached. Recommended for cold outreach.
+                  </span>
+                </span>
+              </label>
+
+              {form.watch('rampEnabled') && (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rampStartCap">Start / day</Label>
+                    <Input
+                      id="rampStartCap"
+                      type="number"
+                      min={1}
+                      placeholder="30"
+                      className="border-zinc-800 bg-zinc-900 text-zinc-100"
+                      {...form.register('rampStartCap')}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rampStepPerDay">Increase / day</Label>
+                    <Input
+                      id="rampStepPerDay"
+                      type="number"
+                      min={0}
+                      placeholder="10"
+                      className="border-zinc-800 bg-zinc-900 text-zinc-100"
+                      {...form.register('rampStepPerDay')}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rampMaxCap">Max / day</Label>
+                    <Input
+                      id="rampMaxCap"
+                      type="number"
+                      min={1}
+                      placeholder="100"
+                      className="border-zinc-800 bg-zinc-900 text-zinc-100"
+                      {...form.register('rampMaxCap')}
+                    />
+                  </div>
+                  <p className="text-xs text-zinc-400 sm:col-span-3">
+                    Day 1 sends {form.watch('rampStartCap') || 30}, then +
+                    {form.watch('rampStepPerDay') ?? 10} each day (Day 2:{' '}
+                    {(Number(form.watch('rampStartCap')) || 30) +
+                      (Number(form.watch('rampStepPerDay')) || 10)}
+                    , Day 3:{' '}
+                    {(Number(form.watch('rampStartCap')) || 30) +
+                      2 * (Number(form.watch('rampStepPerDay')) || 10)}
+                    …) up to {form.watch('rampMaxCap') || 100}/day. When ramp is on it overrides Daily
+                    Cap.
+                  </p>
+                </div>
+              )}
+
+              <label className="flex cursor-pointer items-start gap-2.5 border-t border-zinc-800 pt-3">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-700 accent-sky-500"
+                  {...form.register('mirrorToSentFolder')}
+                />
+                <span>
+                  <span className="block text-sm font-medium text-zinc-100">
+                    Show these sends in Mail → Sent
+                  </span>
+                  <span className="block text-xs text-zinc-400">
+                    Each delivered email also appears in your Mail → Sent folder so you can see what went
+                    out.
+                  </span>
+                </span>
+              </label>
             </div>
           </div>
         </div>
@@ -1066,6 +1163,19 @@ export function CampaignBuilder() {
                 ? `Scheduled at ${values.startAt || '-'} (${values.timezone})`
                 : `Launch immediately (${values.timezone})`}
             </p>
+            <p>
+              <span className="text-zinc-500">Daily volume:</span>{' '}
+              {values.rampEnabled
+                ? `Ramp ${values.rampStartCap ?? 30} → +${values.rampStepPerDay ?? 10}/day, up to ${values.rampMaxCap ?? 100}/day`
+                : values.dailyCap
+                  ? `${values.dailyCap}/day`
+                  : 'Account default'}
+            </p>
+            {values.mirrorToSentFolder && (
+              <p>
+                <span className="text-zinc-500">Sent copy:</span> Mirrored into Mail → Sent
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>

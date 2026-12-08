@@ -85,6 +85,29 @@ export class CreateCampaignDto {
 
   @IsOptional()
   @IsBoolean()
+  readonly rampEnabled?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  readonly rampStartCap?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  readonly rampStepPerDay?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  readonly rampMaxCap?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  readonly mirrorToSentFolder?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   readonly trackOpens?: boolean;
 
   @IsOptional()

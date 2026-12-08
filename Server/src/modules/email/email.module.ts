@@ -21,6 +21,7 @@ import {
   WorkspaceSettings,
   WorkspaceSettingsSchema,
 } from '../settings/schemas/workspace-settings.schema';
+import { InboxMessage, InboxMessageSchema } from '../inbox/schemas/inbox-message.schema';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import {
       { name: Contact.name, schema: ContactSchema },
       { name: SendEvent.name, schema: SendEventSchema },
       { name: WorkspaceSettings.name, schema: WorkspaceSettingsSchema },
+      { name: InboxMessage.name, schema: InboxMessageSchema },
     ]),
   ],
   controllers: [EmailController],

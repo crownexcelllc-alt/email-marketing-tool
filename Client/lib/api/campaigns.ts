@@ -89,6 +89,11 @@ function buildPayload(
     sendingWindowStart: values.sendingWindowStart,
     sendingWindowEnd: values.sendingWindowEnd,
     dailyCap: values.dailyCap,
+    rampEnabled: values.rampEnabled,
+    rampStartCap: values.rampStartCap,
+    rampStepPerDay: values.rampStepPerDay,
+    rampMaxCap: values.rampMaxCap,
+    mirrorToSentFolder: values.mirrorToSentFolder,
     status: options.includeStatus
       ? values.scheduleMode === 'scheduled'
         ? 'scheduled'
@@ -134,6 +139,12 @@ function normalizeCampaign(input: unknown): Campaign {
     sendingWindowStart: getString(record, ['sendingWindowStart']) ?? null,
     sendingWindowEnd: getString(record, ['sendingWindowEnd']) ?? null,
     dailyCap: getNumber(record, ['dailyCap']) ?? null,
+    rampEnabled: record.rampEnabled === true,
+    rampStartCap: getNumber(record, ['rampStartCap']) ?? 30,
+    rampStepPerDay: getNumber(record, ['rampStepPerDay']) ?? 10,
+    rampMaxCap: getNumber(record, ['rampMaxCap']) ?? 100,
+    rampDayIndex: getNumber(record, ['rampDayIndex']) ?? 0,
+    mirrorToSentFolder: record.mirrorToSentFolder === true,
     editedAt: getString(record, ['editedAt']) ?? null,
     copyNumber: getNumber(record, ['copyNumber']) ?? 0,
     startedAt: getString(record, ['startedAt']) ?? null,

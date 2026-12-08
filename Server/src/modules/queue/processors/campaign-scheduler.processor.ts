@@ -131,19 +131,21 @@ export class CampaignSchedulerProcessor extends WorkerHost {
       campaign.stats.queuedRecipients = 0;
       campaign.status = CampaignStatus.COMPLETED;
       campaign.completedAt = now;
-      await this.campaignModel.updateOne(
-        {
-          _id: campaignId,
-          status: { $in: [CampaignStatus.SCHEDULED, CampaignStatus.RUNNING] },
-        },
-        {
-          $set: {
-            status: CampaignStatus.COMPLETED,
-            'stats.queuedRecipients': 0,
-            completedAt: now,
+      await this.campaignModel
+        .updateOne(
+          {
+            _id: campaignId,
+            status: { $in: [CampaignStatus.SCHEDULED, CampaignStatus.RUNNING] },
           },
-        },
-      ).exec();
+          {
+            $set: {
+              status: CampaignStatus.COMPLETED,
+              'stats.queuedRecipients': 0,
+              completedAt: now,
+            },
+          },
+        )
+        .exec();
       return;
     }
 
@@ -157,8 +159,10 @@ export class CampaignSchedulerProcessor extends WorkerHost {
 
     const dailyLimit = channelLimits?.dailyLimit ?? settings?.sendingLimits?.dailyLimit ?? 275;
     const hourlyLimit = channelLimits?.hourlyLimit ?? settings?.sendingLimits?.hourlyLimit ?? 50;
-    const minDelay = channelLimits?.minDelaySeconds ?? settings?.sendingLimits?.minDelaySeconds ?? 50;
-    const maxDelay = channelLimits?.maxDelaySeconds ?? settings?.sendingLimits?.maxDelaySeconds ?? 80;
+    const minDelay =
+      channelLimits?.minDelaySeconds ?? settings?.sendingLimits?.minDelaySeconds ?? 50;
+    const maxDelay =
+      channelLimits?.maxDelaySeconds ?? settings?.sendingLimits?.maxDelaySeconds ?? 80;
     const respectSenderLimits = settings?.sendingLimits?.respectSenderLimits ?? true;
 
     const senderInputs = await this.resolveEligibleSenderCapacityInputs(
@@ -276,7 +280,10 @@ export class CampaignSchedulerProcessor extends WorkerHost {
         accumulatedDelayMs += Math.round(randomDelaySeconds * 1000);
 
         processedInCurrentBatch++;
-        if (processedInCurrentBatch >= currentBatchSize && index < distribution.assignments.length - 1) {
+        if (
+          processedInCurrentBatch >= currentBatchSize &&
+          index < distribution.assignments.length - 1
+        ) {
           // Extra randomized batch cooldown delay (90-180 seconds)
           const batchCooldownSeconds = 90 + Math.random() * 90;
           accumulatedDelayMs += Math.round(batchCooldownSeconds * 1000);
@@ -298,28 +305,32 @@ export class CampaignSchedulerProcessor extends WorkerHost {
     const skippedRecipients = distribution.remainingRecipientCount;
     const lastStartedAt = campaign.stats.lastStartedAt ?? now;
 
-    await this.campaignModel.updateOne(
-      { _id: campaignId },
-      {
-        $set: {
-          'stats.totalRecipients': totalRecipients,
-          'stats.queuedRecipients': queuedRecipients,
-          'stats.skippedRecipients': skippedRecipients,
-          'stats.lastStartedAt': lastStartedAt,
+    await this.campaignModel
+      .updateOne(
+        { _id: campaignId },
+        {
+          $set: {
+            'stats.totalRecipients': totalRecipients,
+            'stats.queuedRecipients': queuedRecipients,
+            'stats.skippedRecipients': skippedRecipients,
+            'stats.lastStartedAt': lastStartedAt,
+          },
         },
-      },
-    ).exec();
+      )
+      .exec();
 
     // Only update status to RUNNING if it wasn't paused, cancelled, or completed in the meantime
-    await this.campaignModel.updateOne(
-      {
-        _id: campaignId,
-        status: { $in: [CampaignStatus.SCHEDULED, CampaignStatus.RUNNING] },
-      },
-      {
-        $set: { status: CampaignStatus.RUNNING },
-      },
-    ).exec();
+    await this.campaignModel
+      .updateOne(
+        {
+          _id: campaignId,
+          status: { $in: [CampaignStatus.SCHEDULED, CampaignStatus.RUNNING] },
+        },
+        {
+          $set: { status: CampaignStatus.RUNNING },
+        },
+      )
+      .exec();
 
     this.logger.log(
       `Scheduler created ${enqueueResults.length} send jobs for campaign=${campaign.id} with strategy=${strategy}`,
@@ -502,7 +513,7 @@ export class CampaignSchedulerProcessor extends WorkerHost {
       return [];
     }
 
-        const contacts = await this.contactModel
+    const contacts = await this.contactModel
       .find({
         workspaceId: campaign.workspaceId,
         _id: { $in: Array.from(contactIdSet).map((id) => this.toObjectId(id)) },
@@ -511,7 +522,7 @@ export class CampaignSchedulerProcessor extends WorkerHost {
       .lean()
       .exec();
 
-        const existingRecipients = await this.campaignRecipientModel
+    const existingRecipients = await this.campaignRecipientModel
       .find({
         campaignId: (campaign as any)._id,
         status: {

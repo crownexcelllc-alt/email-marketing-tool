@@ -117,6 +117,31 @@ export class Campaign {
   @Prop({ type: Number, default: null, min: 1 })
   dailyCap!: number | null;
 
+  // --- Daily ramp (auto-increasing daily send volume) ---
+  // When enabled, the effective dailyCap starts at rampStartCap and increases by
+  // rampStepPerDay each day the campaign resumes after hitting its daily limit,
+  // capped at rampMaxCap. e.g. 30 → 40 → 50 … up to 100.
+  @Prop({ type: Boolean, default: false })
+  rampEnabled!: boolean;
+
+  @Prop({ type: Number, default: 30, min: 1 })
+  rampStartCap!: number;
+
+  @Prop({ type: Number, default: 10, min: 0 })
+  rampStepPerDay!: number;
+
+  @Prop({ type: Number, default: 100, min: 1 })
+  rampMaxCap!: number;
+
+  // Runtime counter: 0 on day one, incremented each daily resume.
+  @Prop({ type: Number, default: 0, min: 0 })
+  rampDayIndex!: number;
+
+  // When true, every successful send is mirrored into the Mail → Sent folder
+  // (an OUTGOING inbox_messages document) so the user can see what went out.
+  @Prop({ type: Boolean, default: false })
+  mirrorToSentFolder!: boolean;
+
   @Prop({ type: Boolean, default: true })
   trackOpens!: boolean;
 

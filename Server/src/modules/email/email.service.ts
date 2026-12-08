@@ -39,6 +39,9 @@ import {
 } from './email-template.utils';
 import { SendEvent } from './schemas/send-event.schema';
 import { WorkspaceSettings } from '../settings/schemas/workspace-settings.schema';
+import { InboxMessage } from '../inbox/schemas/inbox-message.schema';
+import { MessageDirection } from '../inbox/constants/inbox.enums';
+import { createHash } from 'crypto';
 
 export interface EmailSendWorkerInput {
   campaignId: string;
@@ -100,6 +103,8 @@ export class EmailService {
     private readonly sendEventModel: Model<SendEvent>,
     @InjectModel(WorkspaceSettings.name)
     private readonly workspaceSettingsModel: Model<WorkspaceSettings>,
+    @InjectModel(InboxMessage.name)
+    private readonly inboxMessageModel: Model<InboxMessage>,
     private readonly senderAccountSecretsService: SenderAccountSecretsService,
     private readonly suppressionService: SuppressionService,
     private readonly trackingLinkService: TrackingLinkService,
@@ -178,12 +183,14 @@ export class EmailService {
 
     // - DB-level lock check
     const thirtySecondsAgo = new Date(Date.now() - 30 * 1000);
-    const dbLockActive = await this.campaignRecipientModel.exists({
-      senderAccountId: context.senderAccount._id,
-      status: CampaignRecipientStatus.SENDING,
-      _id: { $ne: context.recipient._id },
-      lastAttemptAt: { $gt: thirtySecondsAgo },
-    }).exec();
+    const dbLockActive = await this.campaignRecipientModel
+      .exists({
+        senderAccountId: context.senderAccount._id,
+        status: CampaignRecipientStatus.SENDING,
+        _id: { $ne: context.recipient._id },
+        lastAttemptAt: { $gt: thirtySecondsAgo },
+      })
+      .exec();
 
     if (dbLockActive) {
       return {
@@ -352,6 +359,16 @@ export class EmailService {
         // Reset consecutive failures on success
         this.consecutiveFailures.set(context.campaign._id.toString(), 0);
 
+        // Optionally mirror the send into the Mail → Sent folder (best-effort).
+        if (context.campaign.mirrorToSentFolder) {
+          await this.mirrorSendToSentFolder(
+            context,
+            rendered.subject,
+            rendered.text,
+            sendResult.messageId ?? null,
+          );
+        }
+
         return { type: 'success' };
       } catch (error) {
         const failure = classifyEmailFailure(error);
@@ -467,10 +484,7 @@ export class EmailService {
         };
 
         await this.campaignModel
-          .updateOne(
-            { _id: context.campaign._id },
-            { $inc: incFields },
-          )
+          .updateOne({ _id: context.campaign._id }, { $inc: incFields })
           .exec();
 
         await this.tryMarkCampaignCompleted(context.campaign._id);
@@ -841,8 +855,78 @@ export class EmailService {
     return DAILY_LIMIT_FAILURE_PATTERN.test(`${failure.code} ${failure.message}`);
   }
 
+  /**
+   * Mirrors a successful campaign send into the Mail → Sent folder as an OUTGOING
+   * inbox message, so the user can see what went out. Best-effort: never throws,
+   * so a mirror failure can't fail the actual email send.
+   */
+  private async mirrorSendToSentFolder(
+    context: EmailSendContext,
+    subject: string,
+    textBody: string,
+    messageId: string | null,
+  ): Promise<void> {
+    try {
+      const toAddress = String(context.contact.email ?? '')
+        .trim()
+        .toLowerCase();
+      if (!toAddress) {
+        return;
+      }
+
+      const fromAddress = context.senderAccount.email?.email ?? '';
+      const fromName = context.senderAccount.name || fromAddress;
+      const toName = [context.contact.firstName, context.contact.lastName]
+        .filter((part): part is string => Boolean(part))
+        .join(' ')
+        .trim();
+
+      const normalizedSubject = (subject ?? '')
+        .replace(/^(re|fwd|fw):\s*/gi, '')
+        .trim()
+        .toLowerCase();
+      const threadId = createHash('sha1')
+        .update(`${toAddress}::${normalizedSubject}`)
+        .digest('hex');
+
+      const clean = (textBody ?? '').replace(/\s+/g, ' ').trim();
+      const snippet = clean.length > 140 ? `${clean.slice(0, 140)}…` : clean;
+
+      await this.inboxMessageModel.create({
+        workspaceId: context.workspaceId,
+        senderAccountId: context.senderAccount._id,
+        direction: MessageDirection.OUTGOING,
+        threadId,
+        messageId,
+        inReplyTo: null,
+        references: [],
+        prospectEmail: toAddress,
+        prospectName: toName,
+        fromAddress,
+        fromName,
+        toAddress,
+        subject: subject || '(no subject)',
+        textBody,
+        snippet,
+        receivedAt: new Date(),
+        read: true,
+        contactId: context.contact._id,
+        aiGenerated: false,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to mirror campaign send into Sent folder for recipient=${context.recipient._id.toString()}: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
+  }
+
   private async resolveDailyLimitResumeAt(context: EmailSendContext, now: Date): Promise<Date> {
-    const latest = await this.campaignModel.findById(context.campaign._id).select('limitResumeAt').exec();
+    const latest = await this.campaignModel
+      .findById(context.campaign._id)
+      .select('limitResumeAt')
+      .exec();
     if (latest && latest.limitResumeAt) {
       return new Date(latest.limitResumeAt);
     }
@@ -858,7 +942,9 @@ export class EmailService {
       .sort({ createdAt: 1 })
       .exec();
 
-    const oldestTime = oldestEvent?.createdAt ? new Date(oldestEvent.createdAt) : twentyFourHoursAgo;
+    const oldestTime = oldestEvent?.createdAt
+      ? new Date(oldestEvent.createdAt)
+      : twentyFourHoursAgo;
     return new Date(oldestTime.getTime() + 24 * 60 * 60 * 1000);
   }
 
@@ -941,7 +1027,9 @@ export class EmailService {
     return resumeAt;
   }
 
-  private async checkLimitsAndPauseIfNeeded(context: EmailSendContext): Promise<{ message: string; resumeAt: Date } | null> {
+  private async checkLimitsAndPauseIfNeeded(
+    context: EmailSendContext,
+  ): Promise<{ message: string; resumeAt: Date } | null> {
     const settings = await this.workspaceSettingsModel
       .findOne({ workspaceId: context.workspaceId })
       .lean()
@@ -950,31 +1038,58 @@ export class EmailService {
     const channel = context.campaign.channel;
     const channelLimits = settings?.sendingLimits?.[channel as 'email' | 'whatsapp' | 'sms'];
 
-    const defaultDailyLimit = channelLimits?.dailyLimit ?? settings?.sendingLimits?.dailyLimit ?? 275;
-    const defaultHourlyLimit = channelLimits?.hourlyLimit ?? settings?.sendingLimits?.hourlyLimit ?? 50;
+    const defaultDailyLimit =
+      channelLimits?.dailyLimit ?? settings?.sendingLimits?.dailyLimit ?? 275;
+    const defaultHourlyLimit =
+      channelLimits?.hourlyLimit ?? settings?.sendingLimits?.hourlyLimit ?? 50;
     const respectSenderLimits = settings?.sendingLimits?.respectSenderLimits ?? true;
 
     const senderDaily = respectSenderLimits ? context.senderAccount.email?.dailyLimit : undefined;
     const senderHourly = respectSenderLimits ? context.senderAccount.email?.hourlyLimit : undefined;
 
-    const dailyLimit = senderDaily ?? context.campaign.dailyCap ?? defaultDailyLimit;
-    const hourlyLimit = senderHourly ?? context.campaign.dailyCap ?? defaultHourlyLimit;
+    let dailyLimit = senderDaily ?? context.campaign.dailyCap ?? defaultDailyLimit;
+    let hourlyLimit = senderHourly ?? context.campaign.dailyCap ?? defaultHourlyLimit;
 
     const now = new Date();
+
+    // Daily ramp: the daily ceiling auto-increases with days elapsed since launch —
+    // rampStartCap on day one, then +rampStepPerDay each day, capped at rampMaxCap
+    // (e.g. 30 → 40 → 50 … → 100). The rolling-24h daily limit below then yields
+    // roughly that many net-new sends per day as the previous day's sends age out.
+    // Hourly stays at the sender/default value so the DAILY limit is the binding daily
+    // constraint; a lower per-sender daily limit still wins.
+    if (context.campaign.rampEnabled) {
+      const launchedAt = context.campaign.startedAt ?? context.campaign.createdAt ?? now;
+      const daysElapsed = Math.max(
+        0,
+        Math.floor((now.getTime() - new Date(launchedAt).getTime()) / (24 * 60 * 60 * 1000)),
+      );
+      const rampCap = Math.min(
+        context.campaign.rampStartCap + context.campaign.rampStepPerDay * daysElapsed,
+        context.campaign.rampMaxCap,
+      );
+      dailyLimit = Math.min(senderDaily ?? rampCap, rampCap);
+      hourlyLimit = senderHourly ?? defaultHourlyLimit;
+    }
+
     const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
     const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     const [hourlySendCount, dailySendCount] = await Promise.all([
-      this.sendEventModel.countDocuments({
-        senderAccountId: context.senderAccount._id,
-        eventType: EmailSendEventType.SEND_SUCCESS,
-        createdAt: { $gte: oneHourAgo },
-      }).exec(),
-      this.sendEventModel.countDocuments({
-        senderAccountId: context.senderAccount._id,
-        eventType: EmailSendEventType.SEND_SUCCESS,
-        createdAt: { $gte: twentyFourHoursAgo },
-      }).exec(),
+      this.sendEventModel
+        .countDocuments({
+          senderAccountId: context.senderAccount._id,
+          eventType: EmailSendEventType.SEND_SUCCESS,
+          createdAt: { $gte: oneHourAgo },
+        })
+        .exec(),
+      this.sendEventModel
+        .countDocuments({
+          senderAccountId: context.senderAccount._id,
+          eventType: EmailSendEventType.SEND_SUCCESS,
+          createdAt: { $gte: twentyFourHoursAgo },
+        })
+        .exec(),
     ]);
 
     if (hourlySendCount >= hourlyLimit) {
@@ -1013,7 +1128,9 @@ export class EmailService {
         .sort({ createdAt: 1 })
         .exec();
 
-      const oldestTime = oldestEvent?.createdAt ? new Date(oldestEvent.createdAt) : twentyFourHoursAgo;
+      const oldestTime = oldestEvent?.createdAt
+        ? new Date(oldestEvent.createdAt)
+        : twentyFourHoursAgo;
       const resumeAt = new Date(oldestTime.getTime() + 24 * 60 * 60 * 1000);
 
       await this.pauseCampaignOnLimit(
@@ -1109,7 +1226,11 @@ export class EmailService {
       .exec();
   }
 
-  private async triggerCircuitBreaker(context: EmailSendContext, resumeAt: Date, errorMsg: string): Promise<void> {
+  private async triggerCircuitBreaker(
+    context: EmailSendContext,
+    resumeAt: Date,
+    errorMsg: string,
+  ): Promise<void> {
     const campaignIdStr = context.campaign._id.toString();
     this.consecutiveFailures.set(campaignIdStr, 0);
 

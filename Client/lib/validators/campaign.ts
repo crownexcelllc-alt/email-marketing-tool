@@ -37,6 +37,11 @@ export const campaignBuilderSchema = z
         z.number().int().min(1).optional(),
       )
       .optional(),
+    rampEnabled: z.boolean().optional(),
+    rampStartCap: z.coerce.number().int().min(1).optional(),
+    rampStepPerDay: z.coerce.number().int().min(0).optional(),
+    rampMaxCap: z.coerce.number().int().min(1).optional(),
+    mirrorToSentFolder: z.boolean().optional(),
   })
   .superRefine((values, ctx) => {
     if (values.targetMode === 'segment' && !values.segmentId) {

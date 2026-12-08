@@ -86,6 +86,12 @@ export class CampaignsService {
       sendingWindowStart: dto.sendingWindowStart ?? null,
       sendingWindowEnd: dto.sendingWindowEnd ?? null,
       dailyCap: dto.dailyCap ?? null,
+      rampEnabled: dto.rampEnabled ?? false,
+      rampStartCap: dto.rampStartCap ?? 30,
+      rampStepPerDay: dto.rampStepPerDay ?? 10,
+      rampMaxCap: dto.rampMaxCap ?? 100,
+      rampDayIndex: 0,
+      mirrorToSentFolder: dto.mirrorToSentFolder ?? false,
       trackOpens: dto.trackOpens ?? true,
       trackClicks: dto.trackClicks ?? true,
       randomDelayMinSeconds: dto.randomDelayMinSeconds ?? 0,
@@ -154,9 +160,7 @@ export class CampaignsService {
 
     const totalPages = Math.max(1, Math.ceil(total / limit));
 
-    const campaignResponses = await Promise.all(
-      items.map((item) => this.toResponse(item)),
-    );
+    const campaignResponses = await Promise.all(items.map((item) => this.toResponse(item)));
 
     return {
       items: campaignResponses,
@@ -547,9 +551,11 @@ export class CampaignsService {
           .exec();
         for (const contactObj of contacts) {
           if (contactObj.email) resolvedContactsMap.set(contactObj.email.toLowerCase(), contactObj);
-          if (contactObj.emailNormalized) resolvedContactsMap.set(contactObj.emailNormalized.toLowerCase(), contactObj);
+          if (contactObj.emailNormalized)
+            resolvedContactsMap.set(contactObj.emailNormalized.toLowerCase(), contactObj);
           if (contactObj.phone) resolvedContactsMap.set(contactObj.phone, contactObj);
-          if (contactObj.phoneNormalized) resolvedContactsMap.set(contactObj.phoneNormalized, contactObj);
+          if (contactObj.phoneNormalized)
+            resolvedContactsMap.set(contactObj.phoneNormalized, contactObj);
         }
       }
     }
@@ -575,7 +581,7 @@ export class CampaignsService {
       }
 
       const email = contactObj?.email || recipient.address || '';
-      
+
       let displayStatus: string = recipient.status;
       if (recipient.status === 'failed') {
         const reason = recipient.failureReason || '';
@@ -671,6 +677,31 @@ export class CampaignsService {
       const nextDailyCap = dto.dailyCap ?? null;
       hasEdits ||= campaign.dailyCap !== nextDailyCap;
       campaign.dailyCap = nextDailyCap;
+    }
+
+    if (dto.rampEnabled !== undefined) {
+      hasEdits ||= campaign.rampEnabled !== dto.rampEnabled;
+      campaign.rampEnabled = dto.rampEnabled;
+    }
+
+    if (dto.rampStartCap !== undefined) {
+      hasEdits ||= campaign.rampStartCap !== dto.rampStartCap;
+      campaign.rampStartCap = dto.rampStartCap;
+    }
+
+    if (dto.rampStepPerDay !== undefined) {
+      hasEdits ||= campaign.rampStepPerDay !== dto.rampStepPerDay;
+      campaign.rampStepPerDay = dto.rampStepPerDay;
+    }
+
+    if (dto.rampMaxCap !== undefined) {
+      hasEdits ||= campaign.rampMaxCap !== dto.rampMaxCap;
+      campaign.rampMaxCap = dto.rampMaxCap;
+    }
+
+    if (dto.mirrorToSentFolder !== undefined) {
+      hasEdits ||= campaign.mirrorToSentFolder !== dto.mirrorToSentFolder;
+      campaign.mirrorToSentFolder = dto.mirrorToSentFolder;
     }
 
     if (dto.trackOpens !== undefined) {
@@ -797,6 +828,12 @@ export class CampaignsService {
       sendingWindowStart: original.sendingWindowStart ?? null,
       sendingWindowEnd: original.sendingWindowEnd ?? null,
       dailyCap: original.dailyCap ?? null,
+      rampEnabled: original.rampEnabled ?? false,
+      rampStartCap: original.rampStartCap ?? 30,
+      rampStepPerDay: original.rampStepPerDay ?? 10,
+      rampMaxCap: original.rampMaxCap ?? 100,
+      rampDayIndex: 0,
+      mirrorToSentFolder: original.mirrorToSentFolder ?? false,
       trackOpens: original.trackOpens ?? true,
       trackClicks: original.trackClicks ?? true,
       randomDelayMinSeconds: original.randomDelayMinSeconds ?? 0,
@@ -854,6 +891,12 @@ export class CampaignsService {
       true,
     );
 
+    // Seed the daily ramp so day one sends exactly rampStartCap, then +step/day.
+    if (campaign.rampEnabled) {
+      campaign.dailyCap = campaign.rampStartCap;
+      campaign.rampDayIndex = 0;
+    }
+
     const senderCaps = eligibleSenders.map((sender) => ({
       senderAccountId: sender._id.toString(),
       dailyLimit: this.resolveSenderDailyLimit(sender, campaign.dailyCap),
@@ -889,6 +932,8 @@ export class CampaignsService {
             'stats.queuedRecipients': campaign.stats.queuedRecipients,
             'stats.skippedRecipients': campaign.stats.skippedRecipients,
             'stats.lastStartedAt': campaign.stats.lastStartedAt,
+            dailyCap: campaign.dailyCap,
+            rampDayIndex: campaign.rampDayIndex,
             trackingBaseUrl: campaign.trackingBaseUrl,
             startedAt: campaign.startedAt,
             stoppedAt: null,
@@ -932,12 +977,12 @@ export class CampaignsService {
     const result = await this.campaignModel
       .updateOne(
         { _id: campaign._id, status: { $ne: CampaignStatus.COMPLETED } },
-        { 
-          $set: { 
+        {
+          $set: {
             status: CampaignStatus.PAUSED,
             stoppedAt: new Date(),
             stopReason: CAMPAIGN_STOP_REASON_MANUAL,
-          } 
+          },
         },
       )
       .exec();
@@ -1070,12 +1115,12 @@ export class CampaignsService {
     const result = await this.campaignModel
       .updateOne(
         { _id: campaign._id, status: { $ne: CampaignStatus.COMPLETED } },
-        { 
-          $set: { 
+        {
+          $set: {
             status: CampaignStatus.CANCELLED,
             stoppedAt: new Date(),
             stopReason: CAMPAIGN_STOP_REASON_MANUAL,
-          } 
+          },
         },
       )
       .exec();
@@ -1561,6 +1606,12 @@ export class CampaignsService {
       sendingWindowStart: campaign.sendingWindowStart,
       sendingWindowEnd: campaign.sendingWindowEnd,
       dailyCap: campaign.dailyCap,
+      rampEnabled: campaign.rampEnabled ?? false,
+      rampStartCap: campaign.rampStartCap ?? 30,
+      rampStepPerDay: campaign.rampStepPerDay ?? 10,
+      rampMaxCap: campaign.rampMaxCap ?? 100,
+      rampDayIndex: campaign.rampDayIndex ?? 0,
+      mirrorToSentFolder: campaign.mirrorToSentFolder ?? false,
       trackOpens: campaign.trackOpens,
       trackClicks: campaign.trackClicks,
       randomDelayMinSeconds: campaign.randomDelayMinSeconds,

@@ -21,6 +21,12 @@ export interface CampaignResponse {
   sendingWindowStart: string | null;
   sendingWindowEnd: string | null;
   dailyCap: number | null;
+  rampEnabled: boolean;
+  rampStartCap: number;
+  rampStepPerDay: number;
+  rampMaxCap: number;
+  rampDayIndex: number;
+  mirrorToSentFolder: boolean;
   trackOpens: boolean;
   trackClicks: boolean;
   randomDelayMinSeconds: number;

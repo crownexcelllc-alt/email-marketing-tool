@@ -18,6 +18,11 @@ export interface CampaignBuilderValues {
   sendingWindowStart?: string;
   sendingWindowEnd?: string;
   dailyCap?: number;
+  rampEnabled?: boolean;
+  rampStartCap?: number;
+  rampStepPerDay?: number;
+  rampMaxCap?: number;
+  mirrorToSentFolder?: boolean;
 }
 
 export interface Campaign {
@@ -37,6 +42,12 @@ export interface Campaign {
   sendingWindowStart?: string | null;
   sendingWindowEnd?: string | null;
   dailyCap?: number | null;
+  rampEnabled?: boolean;
+  rampStartCap?: number;
+  rampStepPerDay?: number;
+  rampMaxCap?: number;
+  rampDayIndex?: number;
+  mirrorToSentFolder?: boolean;
   editedAt?: string | null;
   copyNumber?: number;
   startedAt?: string | null;
