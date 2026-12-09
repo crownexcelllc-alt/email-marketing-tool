@@ -5,9 +5,11 @@ export const campaignBuilderSchema = z
     name: z.string().min(2, 'Campaign name must be at least 2 characters.'),
     description: z.string().optional(),
     channel: z.enum(['email', 'whatsapp']),
-    targetMode: z.enum(['segment', 'contacts', 'category']),
+    targetMode: z.enum(['segment', 'contacts', 'category', 'city', 'country']),
     segmentId: z.string().optional(),
     categoryName: z.string().optional(),
+    cityName: z.string().optional(),
+    countryName: z.string().optional(),
     contactIds: z.array(z.string()).default([]),
     senderAccountIds: z.array(z.string()).min(1, 'Select at least one sender account.'),
     templateId: z.string().min(1, 'Select a template.'),
@@ -65,6 +67,22 @@ export const campaignBuilderSchema = z
         code: z.ZodIssueCode.custom,
         path: ['categoryName'],
         message: 'Select a category.',
+      });
+    }
+
+    if (values.targetMode === 'city' && !values.cityName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['cityName'],
+        message: 'Select a city.',
+      });
+    }
+
+    if (values.targetMode === 'country' && !values.countryName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['countryName'],
+        message: 'Select a country.',
       });
     }
 

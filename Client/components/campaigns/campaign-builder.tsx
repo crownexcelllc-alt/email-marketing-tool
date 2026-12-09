@@ -1,6 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { ArrowLeft, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -53,7 +54,7 @@ const CAMPAIGN_STEPS: CampaignStep[] = [
 const STEP_FIELDS: string[][] = [
   ['name'],
   ['channel'],
-  ['targetMode', 'segmentId', 'contactIds', 'categoryName'],
+  ['targetMode', 'segmentId', 'contactIds', 'categoryName', 'cityName', 'countryName'],
   ['senderAccountIds'],
   ['templateId'],
   ['scheduleMode', 'timezone', 'startAt'],
@@ -153,6 +154,9 @@ function buildRerunDefaults(campaign: Campaign): CampaignBuilderFormValues {
     channel: 'email',
     targetMode: campaign.segmentId ? 'segment' : 'contacts',
     segmentId: campaign.segmentId ?? '',
+    categoryName: '',
+    cityName: '',
+    countryName: '',
     contactIds: campaign.segmentId ? [] : campaign.contactIds,
     senderAccountIds: campaign.senderAccountIds,
     templateId: '',
@@ -169,6 +173,64 @@ function buildRerunDefaults(campaign: Campaign): CampaignBuilderFormValues {
     mirrorToSentFolder: campaign.mirrorToSentFolder ?? false,
   };
 }
+
+/**
+ * Reconstructs form values for a DRAFT campaign so "Continue Editing" resumes
+ * the same unfinished campaign in place (name/template/schedule preserved),
+ * instead of the "(rerun)" copy that buildRerunDefaults makes for campaigns
+ * that already sent.
+ */
+function buildResumeDraftDefaults(campaign: Campaign): CampaignBuilderFormValues {
+  return {
+    name: campaign.name,
+    description: '',
+    channel: campaign.channel ?? 'email',
+    targetMode: campaign.segmentId ? 'segment' : 'contacts',
+    segmentId: campaign.segmentId ?? '',
+    categoryName: '',
+    cityName: '',
+    countryName: '',
+    contactIds: campaign.segmentId ? [] : campaign.contactIds,
+    senderAccountIds: campaign.senderAccountIds,
+    templateId: campaign.templateId ?? '',
+    scheduleMode: campaign.startAt ? 'scheduled' : 'now',
+    timezone: campaign.timezone || 'UTC',
+    startAt: campaign.startAt ?? '',
+    sendingWindowStart: campaign.sendingWindowStart ?? '',
+    sendingWindowEnd: campaign.sendingWindowEnd ?? '',
+    dailyCap: campaign.dailyCap ?? undefined,
+    rampEnabled: campaign.rampEnabled ?? false,
+    rampStartCap: campaign.rampStartCap ?? 30,
+    rampStepPerDay: campaign.rampStepPerDay ?? 10,
+    rampMaxCap: campaign.rampMaxCap ?? 100,
+    mirrorToSentFolder: campaign.mirrorToSentFolder ?? false,
+  };
+}
+
+const DEFAULT_CAMPAIGN_VALUES: CampaignBuilderFormValues = {
+  name: '',
+  description: '',
+  channel: 'email',
+  targetMode: 'contacts',
+  segmentId: '',
+  categoryName: '',
+  cityName: '',
+  countryName: '',
+  contactIds: [],
+  senderAccountIds: [],
+  templateId: '',
+  scheduleMode: 'now',
+  timezone: 'UTC',
+  startAt: '',
+  sendingWindowStart: '',
+  sendingWindowEnd: '',
+  dailyCap: undefined,
+  rampEnabled: false,
+  rampStartCap: 30,
+  rampStepPerDay: 10,
+  rampMaxCap: 100,
+  mirrorToSentFolder: false,
+};
 
 interface CampaignDraft {
   values: CampaignBuilderFormValues;
@@ -190,6 +252,7 @@ function isDraftEmpty(values: CampaignBuilderFormValues): boolean {
 
 export function CampaignBuilder() {
   const router = useRouter();
+  const [view, setView] = useState<'list' | 'builder'>('list');
   const [currentStep, setCurrentStep] = useState(0);
   const [isLoadingOptions, setIsLoadingOptions] = useState(true);
   const [isLoadingRecentCampaigns, setIsLoadingRecentCampaigns] = useState(true);
@@ -222,28 +285,7 @@ export function CampaignBuilder() {
 
   const form = useForm<CampaignBuilderFormValues>({
     resolver: zodResolver(campaignBuilderSchema) as never,
-    defaultValues: {
-      name: '',
-      description: '',
-      channel: 'email',
-      targetMode: 'contacts',
-      segmentId: '',
-      categoryName: '',
-      contactIds: [],
-      senderAccountIds: [],
-      templateId: '',
-      scheduleMode: 'now',
-      timezone: 'UTC',
-      startAt: '',
-      sendingWindowStart: '',
-      sendingWindowEnd: '',
-      dailyCap: undefined,
-      rampEnabled: false,
-      rampStartCap: 30,
-      rampStepPerDay: 10,
-      rampMaxCap: 100,
-      mirrorToSentFolder: false,
-    },
+    defaultValues: DEFAULT_CAMPAIGN_VALUES,
   });
 
   const watchedChannel = useWatch({
@@ -294,6 +336,16 @@ export function CampaignBuilder() {
     name: 'categoryName',
   }) ?? '';
 
+  const watchedCityName = useWatch({
+    control: form.control,
+    name: 'cityName',
+  }) ?? '';
+
+  const watchedCountryName = useWatch({
+    control: form.control,
+    name: 'countryName',
+  }) ?? '';
+
   const formValues = form.watch();
 
   // Mount effect: Check for existing draft in localStorage
@@ -339,10 +391,31 @@ export function CampaignBuilder() {
       form.reset(pendingDraft.values);
       setCurrentStep(pendingDraft.currentStep);
       setActiveCampaignId(pendingDraft.activeCampaignId);
+      setView('builder');
     }
     setDraftPromptOpen(false);
     setIsReadyToSave(true);
     toast.success('Campaign draft restored.');
+  };
+
+  /** Top-right "+ Start New Campaign" button on the campaigns list. */
+  const handleStartNewCampaign = () => {
+    form.reset(DEFAULT_CAMPAIGN_VALUES);
+    setActiveCampaignId(null);
+    setLastLaunchedCampaignId(null);
+    setCurrentStep(0);
+    setView('builder');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  /** "Continue Editing" on a draft row — resumes the same campaign in place. */
+  const handleContinueDraft = (campaign: Campaign) => {
+    form.reset(buildResumeDraftDefaults(campaign));
+    setActiveCampaignId(campaign.id);
+    setLastLaunchedCampaignId(null);
+    setCurrentStep(0);
+    setView('builder');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDiscardDraft = () => {
@@ -421,7 +494,9 @@ export function CampaignBuilder() {
     setIsLoadingRecentCampaigns(true);
 
     try {
-      const response = await getCampaigns({ page: 1, limit: 6 });
+      // High limit so the campaigns list shows everything (drafts + sent) by
+      // default, not just the last few — server caps at 100 per request.
+      const response = await getCampaigns({ page: 1, limit: 100 });
       setRecentCampaigns(response.items);
     } catch (error: unknown) {
       toast.error(getErrorMessage(error));
@@ -469,6 +544,35 @@ export function CampaignBuilder() {
     return contacts.filter((contact) => selectedIds.has(contact.id));
   }, [contacts, watchedContactIds]);
 
+  /**
+   * Distinct cities/countries present on the loaded contacts (from
+   * customFields.city / customFields.country, e.g. imported leads), with a
+   * contact count each — used by the "By City" / "By Country" audience modes.
+   */
+  const cityOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const contact of contacts) {
+      const city = String(contact.customFields?.city ?? '').trim();
+      if (!city) continue;
+      counts.set(city, (counts.get(city) ?? 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([city, count]) => ({ city, count }))
+      .sort((a, b) => b.count - a.count || a.city.localeCompare(b.city));
+  }, [contacts]);
+
+  const countryOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const contact of contacts) {
+      const country = String(contact.customFields?.country ?? '').trim();
+      if (!country) continue;
+      counts.set(country, (counts.get(country) ?? 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([country, count]) => ({ country, count }))
+      .sort((a, b) => b.count - a.count || a.country.localeCompare(b.country));
+  }, [contacts]);
+
   const selectedSenderAccounts = useMemo(() => {
     const selectedIds = new Set(watchedSenderAccountIds);
     return senderAccounts.filter((sender) => selectedIds.has(sender.id));
@@ -502,12 +606,30 @@ export function CampaignBuilder() {
     try {
       let resolvedContactIds = values.contactIds;
 
-      // If targeting by category, resolve all contact IDs for that category first
+      // If targeting by category/city/country, resolve all matching contact IDs first
       if (values.targetMode === 'category' && values.categoryName) {
         const categoryContacts = await getAllContacts({ category: values.categoryName });
         resolvedContactIds = categoryContacts.map((contact) => contact.id);
         if (resolvedContactIds.length === 0) {
           toast.error(`No contacts found in category "${values.categoryName}".`);
+          setIsLaunching(false);
+          setIsReadyToSave(true);
+          return;
+        }
+      } else if (values.targetMode === 'city' && values.cityName) {
+        const cityContacts = await getAllContacts({ city: values.cityName });
+        resolvedContactIds = cityContacts.map((contact) => contact.id);
+        if (resolvedContactIds.length === 0) {
+          toast.error(`No contacts found in city "${values.cityName}".`);
+          setIsLaunching(false);
+          setIsReadyToSave(true);
+          return;
+        }
+      } else if (values.targetMode === 'country' && values.countryName) {
+        const countryContacts = await getAllContacts({ country: values.countryName });
+        resolvedContactIds = countryContacts.map((contact) => contact.id);
+        if (resolvedContactIds.length === 0) {
+          toast.error(`No contacts found in country "${values.countryName}".`);
           setIsLaunching(false);
           setIsReadyToSave(true);
           return;
@@ -518,7 +640,10 @@ export function CampaignBuilder() {
         ...values,
         contactIds: resolvedContactIds,
         // Normalize: backend only understands 'segment' | 'contacts'
-        targetMode: values.targetMode === 'category' ? 'contacts' : values.targetMode,
+        targetMode:
+          values.targetMode === 'category' || values.targetMode === 'city' || values.targetMode === 'country'
+            ? 'contacts'
+            : values.targetMode,
       } as CampaignBuilderValues;
 
       let campaign;
@@ -549,8 +674,10 @@ export function CampaignBuilder() {
       ...buildRerunDefaults(campaign),
       categoryName: '',
     });
+    setActiveCampaignId(null);
     setCurrentStep(4);
     setLastLaunchedCampaignId(null);
+    setView('builder');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     toast.success(`"${campaign.name}" loaded. Pick a different template and launch when ready.`);
   };
@@ -701,9 +828,9 @@ export function CampaignBuilder() {
     if (currentStep === 2) {
       return (
         <div className="space-y-4">
-          {/* Mode switcher: 2 options */}
-          <div className="inline-flex rounded-md border border-zinc-200 bg-white p-1">
-            {(['contacts', 'category'] as const).map((mode) => (
+          {/* Mode switcher */}
+          <div className="inline-flex flex-wrap rounded-md border border-zinc-200 bg-white p-1">
+            {(['contacts', 'category', 'city', 'country'] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
@@ -717,9 +844,17 @@ export function CampaignBuilder() {
                   // Clear the irrelevant fields when switching mode
                   if (mode !== 'contacts') form.setValue('contactIds', []);
                   if (mode !== 'category') form.setValue('categoryName', '');
+                  if (mode !== 'city') form.setValue('cityName', '');
+                  if (mode !== 'country') form.setValue('countryName', '');
                 }}
               >
-                {mode === 'contacts' ? 'Select Contacts' : 'By Category'}
+                {mode === 'contacts'
+                  ? 'Select Contacts'
+                  : mode === 'category'
+                    ? 'By Category'
+                    : mode === 'city'
+                      ? 'By City'
+                      : 'By Country'}
               </button>
             ))}
           </div>
@@ -790,7 +925,7 @@ export function CampaignBuilder() {
               <FieldError message={form.formState.errors.contactIds?.message as string | undefined} />
             </div>
 
-          ) : (
+          ) : watchedTargetMode === 'category' ? (
             /* By Category mode */
             <div className="space-y-2">
               <p className="text-xs text-zinc-400">
@@ -818,6 +953,68 @@ export function CampaignBuilder() {
                 ))
               )}
               <FieldError message={form.formState.errors.categoryName?.message} />
+            </div>
+          ) : watchedTargetMode === 'city' ? (
+            /* By City mode */
+            <div className="space-y-2">
+              <p className="text-xs text-zinc-400">
+                All contacts in the selected city will be included when the campaign launches.
+              </p>
+              {cityOptions.length === 0 ? (
+                <p className="text-sm text-zinc-500">
+                  No cities found. Import contacts with a City column to use this.
+                </p>
+              ) : (
+                cityOptions.map((item) => (
+                  <label
+                    key={item.city}
+                    className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-zinc-100">{item.city}</p>
+                      <p className="text-xs text-zinc-500">{item.count} contact{item.count !== 1 ? 's' : ''}</p>
+                    </div>
+                    <input
+                      type="radio"
+                      className="h-4 w-4"
+                      checked={watchedCityName === item.city}
+                      onChange={() => form.setValue('cityName', item.city, { shouldDirty: true })}
+                    />
+                  </label>
+                ))
+              )}
+              <FieldError message={form.formState.errors.cityName?.message} />
+            </div>
+          ) : (
+            /* By Country mode */
+            <div className="space-y-2">
+              <p className="text-xs text-zinc-400">
+                All contacts in the selected country will be included when the campaign launches.
+              </p>
+              {countryOptions.length === 0 ? (
+                <p className="text-sm text-zinc-500">
+                  No countries found. Import contacts with a Country column to use this.
+                </p>
+              ) : (
+                countryOptions.map((item) => (
+                  <label
+                    key={item.country}
+                    className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-zinc-100">{item.country}</p>
+                      <p className="text-xs text-zinc-500">{item.count} contact{item.count !== 1 ? 's' : ''}</p>
+                    </div>
+                    <input
+                      type="radio"
+                      className="h-4 w-4"
+                      checked={watchedCountryName === item.country}
+                      onChange={() => form.setValue('countryName', item.country, { shouldDirty: true })}
+                    />
+                  </label>
+                ))
+              )}
+              <FieldError message={form.formState.errors.countryName?.message} />
             </div>
           )}
         </div>
@@ -1147,6 +1344,10 @@ export function CampaignBuilder() {
                 ? selectedSegment?.name ?? 'No segment selected'
                 : values.targetMode === 'category'
                 ? `Category: ${values.categoryName || 'None selected'}`
+                : values.targetMode === 'city'
+                ? `City: ${values.cityName || 'None selected'}`
+                : values.targetMode === 'country'
+                ? `Country: ${values.countryName || 'None selected'}`
                 : `${selectedContacts.length} contacts selected`}
             </p>
             <p>
@@ -1184,133 +1385,190 @@ export function CampaignBuilder() {
 
   return (
     <section className="space-y-5">
-      <div>
-        <h2 className="text-xl font-semibold text-zinc-100">Campaign Builder</h2>
-        <p className="text-sm text-zinc-400">
-          Configure and launch campaigns through a guided SaaS workflow.
-        </p>
-      </div>
+      {view === 'list' ? (
+        <>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold text-zinc-100">Campaigns</h2>
+              <p className="text-sm text-zinc-400">
+                Every draft, scheduled, and sent campaign in one place.
+              </p>
+            </div>
+            <Button type="button" onClick={handleStartNewCampaign}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              Start New Campaign
+            </Button>
+          </div>
 
-      <CampaignStepper
-        steps={CAMPAIGN_STEPS}
-        currentStep={currentStep}
-        onStepClick={(stepIndex) => {
-          if (stepIndex <= currentStep) {
-            setCurrentStep(stepIndex);
-          }
-        }}
-      />
-
-      <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
-        <CardHeader>
-          <CardTitle className="text-base">{CAMPAIGN_STEPS[currentStep].label}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          {renderStepContent()}
-
-          <div className="flex flex-col gap-2 border-t border-zinc-800 pt-4 sm:flex-row sm:justify-between">
+          <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
+            <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle className="text-base">All Campaigns</CardTitle>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Continue a draft, reuse a sent campaign, or delete one you no longer need.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                onClick={() => void loadRecentCampaigns()}
+                disabled={isLoadingRecentCampaigns}
+              >
+                {isLoadingRecentCampaigns ? 'Refreshing...' : 'Refresh'}
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {isLoadingRecentCampaigns ? (
+                <p className="text-sm text-zinc-500">Loading campaigns...</p>
+              ) : recentCampaigns.length === 0 ? (
+                <p className="text-sm text-zinc-500">
+                  No campaigns yet. Click &quot;Start New Campaign&quot; to create one.
+                </p>
+              ) : (
+                recentCampaigns.map((campaign) => (
+                  <div
+                    key={campaign.id}
+                    className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4 text-zinc-100 transition-colors hover:bg-zinc-900 lg:flex-row lg:items-center lg:justify-between"
+                  >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-medium">{campaign.name}</p>
+                          <Badge variant={campaign.channel === 'email' ? 'neutral' : 'warning'}>
+                            {campaign.channel}
+                          </Badge>
+                          <Badge variant={getStatusBadgeVariant(campaign.status)}>
+                            {campaign.status ?? 'draft'}
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
+                          <span>
+                            Audience:{' '}
+                            {campaign.segmentId
+                              ? 'Segment-based'
+                              : `${campaign.contactIds.length} direct contacts`}
+                          </span>
+                          <span>Senders: {campaign.senderAccountIds.length}</span>
+                          <span>Recipients: {campaign.stats?.totalRecipients ?? 0}</span>
+                          <span>{formatCampaignTimestamp(campaign.updatedAt ?? campaign.createdAt)}</span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {campaign.copyNumber === 0 || !campaign.copyNumber ? (
+                          <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800 font-medium">
+                            Original
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-800 font-medium">
+                            Copy {campaign.copyNumber}
+                          </Badge>
+                        )}
+                        {campaign.status === 'draft' ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleContinueDraft(campaign);
+                            }}
+                          >
+                            Continue Editing
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleReuseCampaign(campaign);
+                            }}
+                          >
+                            Reuse
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          className="border-red-600 text-white hover:bg-red-600/90"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleDeleteCampaign(campaign);
+                          }}
+                          disabled={deletingCampaignId === campaign.id}
+                        >
+                          {deletingCampaignId === campaign.id ? 'Deleting...' : 'Delete'}
+                        </Button>
+                      </div>
+                    </div>
+                  ))
+              )}
+            </CardContent>
+          </Card>
+        </>
+      ) : (
+        <>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold text-zinc-100">Campaign Builder</h2>
+              <p className="text-sm text-zinc-400">
+                Configure and launch campaigns through a guided SaaS workflow.
+              </p>
+            </div>
             <Button
               type="button"
               variant="outline"
               className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
-              onClick={handleBack}
-              disabled={currentStep === 0 || isLaunching}
+              onClick={() => setView('list')}
             >
-              Back
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Back to Campaigns
             </Button>
-
-            {currentStep < CAMPAIGN_STEPS.length - 1 ? (
-              <Button type="button" onClick={() => void handleNext()} disabled={isLaunching}>
-                Next Step
-              </Button>
-            ) : (
-              <Button type="button" onClick={() => void handleLaunch()} disabled={isLaunching}>
-                {isLaunching ? 'Launching...' : 'Launch Campaign'}
-              </Button>
-            )}
           </div>
-        </CardContent>
-      </Card>
 
-      <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
-        <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle className="text-base">Recent Campaigns</CardTitle>
-            <p className="mt-1 text-sm text-zinc-400">
-              Use Delete to remove campaigns you no longer need.
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
-            onClick={() => void loadRecentCampaigns()}
-            disabled={isLoadingRecentCampaigns}
-          >
-            {isLoadingRecentCampaigns ? 'Refreshing...' : 'Refresh'}
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {isLoadingRecentCampaigns ? (
-            <p className="text-sm text-zinc-500">Loading recent campaigns...</p>
-          ) : recentCampaigns.length === 0 ? (
-            <p className="text-sm text-zinc-500">No campaigns found yet. Launch one to reuse it here.</p>
-          ) : (
-            recentCampaigns.map((campaign) => (
-              <div
-                key={campaign.id}
-                className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4 text-zinc-100 transition-colors hover:bg-zinc-900 lg:flex-row lg:items-center lg:justify-between"
-              >
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium">{campaign.name}</p>
-                      <Badge variant={campaign.channel === 'email' ? 'neutral' : 'warning'}>
-                        {campaign.channel}
-                      </Badge>
-                      <Badge variant={getStatusBadgeVariant(campaign.status)}>
-                        {campaign.status ?? 'draft'}
-                      </Badge>
-                    </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
-                      <span>
-                        Audience:{' '}
-                        {campaign.segmentId
-                          ? 'Segment-based'
-                          : `${campaign.contactIds.length} direct contacts`}
-                      </span>
-                      <span>Senders: {campaign.senderAccountIds.length}</span>
-                      <span>Recipients: {campaign.stats?.totalRecipients ?? 0}</span>
-                      <span>{formatCampaignTimestamp(campaign.updatedAt ?? campaign.createdAt)}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {campaign.copyNumber === 0 || !campaign.copyNumber ? (
-                      <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800 font-medium">
-                        Original
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-800 font-medium">
-                        Copy {campaign.copyNumber}
-                      </Badge>
-                    )}
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      className="border-red-600 text-white hover:bg-red-600/90"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void handleDeleteCampaign(campaign);
-                      }}
-                      disabled={deletingCampaignId === campaign.id}
-                    >
-                      {deletingCampaignId === campaign.id ? 'Deleting...' : 'Delete'}
-                    </Button>
-                  </div>
-                </div>
-              ))
-          )}
-        </CardContent>
-      </Card>
+          <CampaignStepper
+            steps={CAMPAIGN_STEPS}
+            currentStep={currentStep}
+            onStepClick={(stepIndex) => {
+              if (stepIndex <= currentStep) {
+                setCurrentStep(stepIndex);
+              }
+            }}
+          />
+
+          <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
+            <CardHeader>
+              <CardTitle className="text-base">{CAMPAIGN_STEPS[currentStep].label}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              {renderStepContent()}
+
+              <div className="flex flex-col gap-2 border-t border-zinc-800 pt-4 sm:flex-row sm:justify-between">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                  onClick={handleBack}
+                  disabled={currentStep === 0 || isLaunching}
+                >
+                  Back
+                </Button>
+
+                {currentStep < CAMPAIGN_STEPS.length - 1 ? (
+                  <Button type="button" onClick={() => void handleNext()} disabled={isLaunching}>
+                    Next Step
+                  </Button>
+                ) : (
+                  <Button type="button" onClick={() => void handleLaunch()} disabled={isLaunching}>
+                    {isLaunching ? 'Launching...' : 'Launch Campaign'}
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </>
+      )}
 
       <ContactFormDialog
         open={Boolean(editingAudienceContact)}

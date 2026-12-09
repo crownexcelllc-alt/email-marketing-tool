@@ -1,5 +1,5 @@
 export type CampaignChannel = 'email' | 'whatsapp';
-export type CampaignTargetMode = 'segment' | 'contacts' | 'category';
+export type CampaignTargetMode = 'segment' | 'contacts' | 'category' | 'city' | 'country';
 export type CampaignScheduleMode = 'now' | 'scheduled';
 
 export interface CampaignBuilderValues {
@@ -9,6 +9,8 @@ export interface CampaignBuilderValues {
   targetMode: CampaignTargetMode;
   segmentId?: string;
   categoryName?: string;
+  cityName?: string;
+  countryName?: string;
   contactIds: string[];
   senderAccountIds: string[];
   templateId?: string;
