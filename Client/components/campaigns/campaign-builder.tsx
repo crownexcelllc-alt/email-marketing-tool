@@ -14,14 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog';
+import { CampaignTestEmailCard } from '@/components/campaigns/campaign-test-email-card';
 import { createCampaign, deleteCampaign, getCampaignContacts, getCampaigns, startCampaign, updateCampaign } from '@/lib/api/campaigns';
 import { bulkAddLabelToContacts, updateContact } from '@/lib/api/contacts';
 import { getAllContacts, getContactCategorySummary } from '@/lib/api/contacts';
@@ -264,7 +257,6 @@ export function CampaignBuilder() {
   const [deletingCampaignId, setDeletingCampaignId] = useState<string | null>(null);
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
 
-  const [draftPromptOpen, setDraftPromptOpen] = useState(false);
   const [pendingDraft, setPendingDraft] = useState<CampaignDraft | null>(null);
   const [isReadyToSave, setIsReadyToSave] = useState(false);
 
@@ -357,8 +349,6 @@ export function CampaignBuilder() {
           const parsed = JSON.parse(saved) as CampaignDraft;
           if (parsed && parsed.values && !isDraftEmpty(parsed.values)) {
             setPendingDraft(parsed);
-            setDraftPromptOpen(true);
-            return;
           }
         } catch (e) {
           console.error('Error parsing campaign draft:', e);
@@ -368,14 +358,11 @@ export function CampaignBuilder() {
     }
   }, []);
 
-  // Auto-save effect: Save draft on any changes to form values, currentStep, or activeCampaignId
+  // Auto-save effect: only while the builder is open. An empty form never
+  // overwrites the stored draft — that's cleared explicitly (launch / discard).
   useEffect(() => {
-    if (!isReadyToSave) return;
-
-    if (isDraftEmpty(formValues)) {
-      localStorage.removeItem('campaign_builder_draft');
-      return;
-    }
+    if (!isReadyToSave || view !== 'builder') return;
+    if (isDraftEmpty(formValues)) return;
 
     const draft: CampaignDraft = {
       values: formValues,
@@ -384,18 +371,32 @@ export function CampaignBuilder() {
       updatedAt: new Date().toISOString(),
     };
     localStorage.setItem('campaign_builder_draft', JSON.stringify(draft));
-  }, [formValues, currentStep, activeCampaignId, isReadyToSave]);
+  }, [formValues, currentStep, activeCampaignId, isReadyToSave, view]);
 
-  const handleResumeDraft = () => {
-    if (pendingDraft) {
-      form.reset(pendingDraft.values);
-      setCurrentStep(pendingDraft.currentStep);
-      setActiveCampaignId(pendingDraft.activeCampaignId);
-      setView('builder');
+  /** Back to the campaigns list, refreshing the "Unsaved draft" row from storage. */
+  const showCampaignList = () => {
+    let saved: CampaignDraft | null = null;
+    try {
+      const raw = localStorage.getItem('campaign_builder_draft');
+      const parsed = raw ? (JSON.parse(raw) as CampaignDraft) : null;
+      if (parsed?.values && !isDraftEmpty(parsed.values)) saved = parsed;
+    } catch {
+      saved = null;
     }
-    setDraftPromptOpen(false);
+    setPendingDraft(saved);
+    setView('list');
+  };
+
+  /** "Continue Editing" on the local unsaved-draft row. */
+  const handleResumeDraft = () => {
+    if (!pendingDraft) return;
+    form.reset(pendingDraft.values);
+    setCurrentStep(pendingDraft.currentStep);
+    setActiveCampaignId(pendingDraft.activeCampaignId);
+    setLastLaunchedCampaignId(null);
     setIsReadyToSave(true);
-    toast.success('Campaign draft restored.');
+    setView('builder');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   /** Top-right "+ Start New Campaign" button on the campaigns list. */
@@ -420,8 +421,7 @@ export function CampaignBuilder() {
 
   const handleDiscardDraft = () => {
     localStorage.removeItem('campaign_builder_draft');
-    setDraftPromptOpen(false);
-    setIsReadyToSave(true);
+    setPendingDraft(null);
     toast.info('Draft discarded.');
   };
 
@@ -544,6 +544,40 @@ export function CampaignBuilder() {
     return contacts.filter((contact) => selectedIds.has(contact.id));
   }, [contacts, watchedContactIds]);
 
+  /** First audience contact with an email — fills {{merge tags}} in the Step 7 test send. */
+  const sampleTestContact = useMemo<Contact | null>(() => {
+    const hasEmail = (contact: Contact) => Boolean(contact.email);
+    const matches = (value: unknown, wanted: string) =>
+      String(value ?? '').trim().toLowerCase() === wanted.trim().toLowerCase();
+
+    switch (watchedTargetMode) {
+      case 'contacts':
+        return selectedContacts.find(hasEmail) ?? null;
+      case 'category':
+        return watchedCategoryName
+          ? contacts.find((c) => hasEmail(c) && matches(c.category, watchedCategoryName)) ?? null
+          : null;
+      case 'city':
+        return watchedCityName
+          ? contacts.find((c) => hasEmail(c) && matches(c.customFields?.city, watchedCityName)) ?? null
+          : null;
+      case 'country':
+        return watchedCountryName
+          ? contacts.find((c) => hasEmail(c) && matches(c.customFields?.country, watchedCountryName)) ??
+              null
+          : null;
+      default:
+        return null;
+    }
+  }, [
+    contacts,
+    selectedContacts,
+    watchedTargetMode,
+    watchedCategoryName,
+    watchedCityName,
+    watchedCountryName,
+  ]);
+
   /**
    * Distinct cities/countries present on the loaded contacts (from
    * customFields.city / customFields.country, e.g. imported leads), with a
@@ -658,6 +692,7 @@ export function CampaignBuilder() {
 
       setLastLaunchedCampaignId(campaign.id);
       localStorage.removeItem('campaign_builder_draft');
+      setPendingDraft(null);
       toast.success(`Campaign "${campaign.name}" launched.`);
       await loadRecentCampaigns();
       router.push(ROUTES.dashboard.segments);
@@ -1379,6 +1414,22 @@ export function CampaignBuilder() {
             )}
           </CardContent>
         </Card>
+
+        {values.channel === 'email' && (
+          <CampaignTestEmailCard
+            campaignName={values.name}
+            senderAccountId={selectedSenderAccounts[0]?.id}
+            senderLabel={
+              selectedSenderAccounts[0]
+                ? `${selectedSenderAccounts[0].name}${
+                    'email' in selectedSenderAccounts[0] ? ` <${selectedSenderAccounts[0].email}>` : ''
+                  }`
+                : undefined
+            }
+            templateId={selectedTemplate?.id}
+            sampleContact={sampleTestContact}
+          />
+        )}
       </div>
     );
   };
@@ -1419,12 +1470,48 @@ export function CampaignBuilder() {
               </Button>
             </CardHeader>
             <CardContent className="space-y-3">
+              {pendingDraft && (
+                <div className="flex flex-col gap-3 rounded-lg border border-dashed border-amber-500/50 bg-amber-500/5 p-4 text-zinc-100 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-medium">
+                        {pendingDraft.values.name || 'Untitled Campaign'}
+                      </p>
+                      <Badge variant="warning">unsaved draft</Badge>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
+                      <span>
+                        Step {pendingDraft.currentStep + 1} of {CAMPAIGN_STEPS.length}:{' '}
+                        {CAMPAIGN_STEPS[pendingDraft.currentStep]?.label}
+                      </span>
+                      <span>Last edited {formatCampaignTimestamp(pendingDraft.updatedAt)}</span>
+                      <span>Starting a new campaign replaces this unsaved draft.</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" onClick={handleResumeDraft}>
+                      Continue Editing
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                      onClick={handleDiscardDraft}
+                    >
+                      Discard
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               {isLoadingRecentCampaigns ? (
                 <p className="text-sm text-zinc-500">Loading campaigns...</p>
               ) : recentCampaigns.length === 0 ? (
+                pendingDraft ? null : (
                 <p className="text-sm text-zinc-500">
                   No campaigns yet. Click &quot;Start New Campaign&quot; to create one.
                 </p>
+                )
               ) : (
                 recentCampaigns.map((campaign) => (
                   <div
@@ -1520,7 +1607,7 @@ export function CampaignBuilder() {
               type="button"
               variant="outline"
               className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
-              onClick={() => setView('list')}
+              onClick={showCampaignList}
             >
               <ArrowLeft className="mr-1.5 h-4 w-4" />
               Back to Campaigns
@@ -1582,48 +1669,6 @@ export function CampaignBuilder() {
         isSubmitting={isAudienceSaving}
       />
 
-      <Dialog open={draftPromptOpen} onOpenChange={() => {}}>
-        <DialogContent
-          className="sm:max-w-[700px]"
-          showClose={false}
-          onPointerDownOutside={(e) => e.preventDefault()}
-          onEscapeKeyDown={(e) => e.preventDefault()}
-        >
-          <DialogHeader>
-            <DialogTitle>Resume Unsaved Campaign?</DialogTitle>
-            <DialogDescription>
-              We found an unsaved campaign draft from your last session. Would you like to resume editing from where you left off?
-            </DialogDescription>
-          </DialogHeader>
-          {pendingDraft && (
-            <div className="mt-4 rounded-lg bg-zinc-900 p-4 text-sm border border-zinc-800">
-              <p className="font-medium text-zinc-100">{pendingDraft.values.name || 'Untitled Campaign'}</p>
-              <p className="text-xs text-zinc-400 mt-1">
-                Last updated: {formatCampaignTimestamp(pendingDraft.updatedAt)}
-              </p>
-              <p className="text-xs text-zinc-500 mt-2">
-                Step {pendingDraft.currentStep + 1} of {CAMPAIGN_STEPS.length}: {CAMPAIGN_STEPS[pendingDraft.currentStep]?.label}
-              </p>
-            </div>
-          )}
-          <DialogFooter className="mt-6 flex gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
-              onClick={handleDiscardDraft}
-            >
-              Discard Draft
-            </Button>
-            <Button
-              type="button"
-              onClick={handleResumeDraft}
-            >
-              Resume Editing
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </section>
   );
 }

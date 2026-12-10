@@ -267,7 +267,11 @@ export class EmailService {
 
       try {
         const transporter = this.createTransporter(context.senderAccount);
-        const rendered = this.renderTemplate(context);
+        const rendered = this.renderTemplate({
+          template: context.template,
+          contact: context.contact,
+          campaign: { id: context.campaign._id.toString(), name: context.campaign.name },
+        });
         const withTrackingPlaceholders = injectEmailTrackingPlaceholders({
           html: rendered.html,
           text: rendered.text,
@@ -743,10 +747,78 @@ export class EmailService {
     return transporter;
   }
 
+  /**
+   * Sends one preview of a template through a real sender account. Deliberately
+   * skips tracking, suppression, send limits and send-event history, so tests
+   * never skew campaign stats or eat into a sender's daily quota.
+   */
+  async sendTestEmail(input: {
+    workspaceId: string;
+    senderAccountId: string;
+    templateId: string;
+    to: string;
+    campaignName?: string;
+    sampleContactId?: string;
+  }): Promise<{ status: 'SENT'; to: string; unresolvedVariables: string[] }> {
+    const workspaceId = new Types.ObjectId(input.workspaceId);
+
+    const [senderAccount, template, contact] = await Promise.all([
+      this.senderAccountModel
+        .findOne({
+          _id: new Types.ObjectId(input.senderAccountId),
+          workspaceId,
+          channelType: SenderChannelType.EMAIL,
+        })
+        .select('+secrets.smtpPassEncrypted')
+        .exec(),
+      this.templateModel.findOne({ _id: new Types.ObjectId(input.templateId), workspaceId }).exec(),
+      input.sampleContactId
+        ? this.contactModel
+            .findOne({ _id: new Types.ObjectId(input.sampleContactId), workspaceId })
+            .exec()
+        : Promise.resolve(null),
+    ]);
+
+    if (!senderAccount) {
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'SENDER_ACCOUNT_NOT_FOUND',
+        'Email sender account not found',
+      );
+    }
+    if (!template) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'TEMPLATE_NOT_FOUND', 'Template not found');
+    }
+
+    const rendered = this.renderTemplate({
+      template,
+      contact,
+      campaign: { id: 'test', name: input.campaignName?.trim() || 'Test campaign' },
+    });
+
+    try {
+      await this.createTransporter(senderAccount).sendMail({
+        from: this.buildFromAddress(senderAccount),
+        to: input.to,
+        subject: `[TEST] ${rendered.subject}`,
+        html: rendered.html,
+        text: rendered.text,
+      });
+    } catch (error) {
+      throw new AppException(
+        HttpStatus.BAD_GATEWAY,
+        'TEST_EMAIL_FAILED',
+        `Could not send the test email: ${error instanceof Error ? error.message : 'SMTP error'}`,
+      );
+    }
+
+    return { status: 'SENT', to: input.to, unresolvedVariables: rendered.unresolvedVariables };
+  }
+
   private renderTemplate(context: {
     template: TemplateDocument;
-    contact: ContactDocument;
-    campaign: CampaignDocument;
+    contact: ContactDocument | null;
+    campaign: { id: string; name: string };
   }): {
     subject: string;
     html: string;
@@ -764,27 +836,27 @@ export class EmailService {
 
     const contactData = {
       // Top-level contact fields
-      firstName: context.contact.firstName,
-      lastName: context.contact.lastName,
-      fullName: context.contact.fullName,
-      email: context.contact.email,
-      phone: context.contact.phone, // "Mobile" field in Add Contact form
-      company: context.contact.company,
-      category: context.contact.category,
-      labels: context.contact.labels,
+      firstName: context.contact?.firstName,
+      lastName: context.contact?.lastName,
+      fullName: context.contact?.fullName,
+      email: context.contact?.email,
+      phone: context.contact?.phone, // "Mobile" field in Add Contact form
+      company: context.contact?.company,
+      category: context.contact?.category,
+      labels: context.contact?.labels,
       // Custom fields from Add Contact form
-      country: context.contact.customFields?.country ?? '',
-      telephone: context.contact.customFields?.telephone ?? '',
-      additionalNumber: context.contact.customFields?.additionalNumber ?? '',
-      designation: context.contact.customFields?.designation ?? '',
-      department: context.contact.customFields?.department ?? '',
-      city: context.contact.customFields?.city ?? '',
-      leadSource: context.contact.customFields?.leadSource ?? '', // "Source" field in Add Contact form
+      country: context.contact?.customFields?.country ?? '',
+      telephone: context.contact?.customFields?.telephone ?? '',
+      additionalNumber: context.contact?.customFields?.additionalNumber ?? '',
+      designation: context.contact?.customFields?.designation ?? '',
+      department: context.contact?.customFields?.department ?? '',
+      city: context.contact?.customFields?.city ?? '',
+      leadSource: context.contact?.customFields?.leadSource ?? '', // "Source" field in Add Contact form
       // Raw customFields object (for advanced access)
-      customFields: context.contact.customFields,
+      customFields: context.contact?.customFields,
       // Campaign context
       campaign: {
-        id: context.campaign._id.toString(),
+        id: context.campaign.id,
         name: context.campaign.name,
       },
       // Template metadata

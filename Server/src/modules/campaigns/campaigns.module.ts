@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
+import { EmailModule } from '../email/email.module';
 import { Contact, ContactSchema } from '../contacts/schemas/contact.schema';
 import { Segment, SegmentSchema } from '../segments/schemas/segment.schema';
 import {
@@ -14,11 +15,15 @@ import { CampaignRecipient, CampaignRecipientSchema } from './schemas/campaign-r
 import { Campaign, CampaignSchema } from './schemas/campaign.schema';
 import { CampaignsController } from './campaigns.controller';
 import { CampaignsService } from './campaigns.service';
-import { ContactActivity, ContactActivitySchema } from '../tracking/schemas/contact-activity.schema';
+import {
+  ContactActivity,
+  ContactActivitySchema,
+} from '../tracking/schemas/contact-activity.schema';
 
 @Module({
   imports: [
     AuthModule,
+    EmailModule,
     WorkspacesModule,
     MongooseModule.forFeature([
       { name: Campaign.name, schema: CampaignSchema },

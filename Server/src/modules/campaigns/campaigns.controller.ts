@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -13,13 +15,16 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AppException } from '../../common/exceptions/app.exception';
 import { Permission } from '../../common/constants/permission.enum';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { EmailService } from '../email/email.service';
 import { CampaignsService } from './campaigns.service';
+import { SendTestEmailDto } from './dto/send-test-email.dto';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
 import { ListCampaignAudienceDto } from './dto/list-campaign-audience.dto';
 import { ListCampaignsDto } from './dto/list-campaigns.dto';
@@ -32,7 +37,27 @@ import { ContactListResponse } from '../contacts/types/contact.response';
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermission(Permission.CAMPAIGNS)
 export class CampaignsController {
-  constructor(private readonly campaignsService: CampaignsService) {}
+  constructor(
+    private readonly campaignsService: CampaignsService,
+    private readonly emailService: EmailService,
+  ) {}
+
+  @Post('test-email')
+  @HttpCode(HttpStatus.OK)
+  sendTestEmail(
+    @Body() dto: SendTestEmailDto,
+    @CurrentUser() authUser: AuthUser,
+  ): Promise<{ status: 'SENT'; to: string; unresolvedVariables: string[] }> {
+    if (!authUser.workspaceId) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'WORKSPACE_REQUIRED',
+        'No active workspace for this account.',
+      );
+    }
+
+    return this.emailService.sendTestEmail({ ...dto, workspaceId: authUser.workspaceId });
+  }
 
   @Post()
   create(

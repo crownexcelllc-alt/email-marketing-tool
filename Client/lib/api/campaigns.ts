@@ -223,6 +223,26 @@ export async function startCampaign(campaignId: string): Promise<void> {
   });
 }
 
+export interface SendTestEmailInput {
+  senderAccountId: string;
+  templateId: string;
+  to: string;
+  campaignName?: string;
+  sampleContactId?: string;
+}
+
+export async function sendCampaignTestEmail(
+  input: SendTestEmailInput,
+): Promise<{ status: 'SENT'; to: string; unresolvedVariables: string[] }> {
+  return apiRequest<{ status: 'SENT'; to: string; unresolvedVariables: string[] }, SendTestEmailInput>(
+    {
+      method: 'POST',
+      url: '/campaigns/test-email',
+      data: input,
+    },
+  );
+}
+
 export async function deleteCampaign(campaignId: string): Promise<void> {
   await apiRequest<unknown>({
     method: 'DELETE',
