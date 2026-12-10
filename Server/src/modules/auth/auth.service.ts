@@ -19,6 +19,7 @@ import { ResendOtpDto } from './dto/resend-otp.dto';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
 import { AuthResponse, PublicUserProfile } from './types/auth-response.type';
 import { OtpPurpose, OtpVerification } from './schemas/otp-verification.schema';
+import { buildOtpEmail } from './templates/otp-email.template';
 
 const PASSWORD_SALT_ROUNDS = 12;
 
@@ -61,7 +62,7 @@ export class AuthService {
         expiresAt,
         workspaceName: dto.workspaceName?.trim(),
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     await this.sendOtpEmail(email, otpCode, OtpPurpose.SIGNUP);
@@ -110,7 +111,7 @@ export class AuthService {
         $set: { purpose: OtpPurpose.LOGIN, otpCode, expiresAt },
         $unset: { fullName: '', passwordHash: '', workspaceName: '' },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     await this.sendOtpEmail(email, otpCode, OtpPurpose.LOGIN);
@@ -416,16 +417,21 @@ export class AuthService {
       return;
     }
 
-    const isLogin = purpose === OtpPurpose.LOGIN;
-    const subject = isLogin
-      ? 'Your sign-in code - Email Marketing Tool'
-      : 'Verify your email address - Email Marketing Tool';
-    const introText = isLogin
-      ? 'Use the following 6-digit code to finish signing in to your account:'
-      : 'Thank you for signing up! Please use the following 6-digit code to verify your email address and complete your account setup:';
-    const disclaimerText = isLogin
-      ? 'This code will expire in 15 minutes. If you did not attempt to sign in, you can ignore this email and your password will remain unchanged.'
-      : 'This code will expire in 15 minutes. If you did not request this, you can ignore this email.';
+    // SYSTEM_SMTP_FROM may be `Brand <addr>`, a bare address, or just a display name.
+    const configuredFrom = from?.trim() ?? '';
+    const displayName = configuredFrom
+      .replace(/<[^>]*>/, '')
+      .replace(/"/g, '')
+      .trim();
+    const brand = displayName && !displayName.includes('@') ? displayName : 'Email Marketing Tool';
+    const fromHeader = configuredFrom.includes('<') ? configuredFrom : `"${brand}" <${user}>`;
+    const message = buildOtpEmail({
+      brand,
+      code: otpCode,
+      purpose,
+      recipient: email,
+      expiresInMinutes: 15,
+    });
 
     try {
       const transporter = createTransport({
@@ -436,20 +442,11 @@ export class AuthService {
       });
 
       await transporter.sendMail({
-        from: from || `"Email Marketing Tool" <${user}>`,
+        from: fromHeader,
         to: email,
-        subject,
-        text: `Your verification code is ${otpCode}. It is valid for 15 minutes.`,
-        html: `
-          <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
-            <h2 style="color: #1f2937; margin-bottom: 20px;">${isLogin ? 'Sign-in Verification' : 'Email Verification'}</h2>
-            <p style="color: #4b5563; font-size: 16px; line-height: 24px;">${introText}</p>
-            <div style="background-color: #f3f4f6; padding: 15px; border-radius: 6px; text-align: center; margin: 25px 0;">
-              <span style="font-size: 32px; font-weight: bold; letter-spacing: 5px; color: #1f2937;">${otpCode}</span>
-            </div>
-            <p style="color: #9ca3af; font-size: 14px;">${disclaimerText}</p>
-          </div>
-        `,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
       });
       this.logger.log(`Verification email sent successfully to ${email}`);
     } catch (error) {
