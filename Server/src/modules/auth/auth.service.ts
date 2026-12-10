@@ -18,7 +18,7 @@ import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
 import { AuthResponse, PublicUserProfile } from './types/auth-response.type';
-import { OtpVerification } from './schemas/otp-verification.schema';
+import { OtpPurpose, OtpVerification } from './schemas/otp-verification.schema';
 
 const PASSWORD_SALT_ROUNDS = 12;
 
@@ -54,6 +54,7 @@ export class AuthService {
     await this.otpVerificationModel.findOneAndUpdate(
       { email },
       {
+        purpose: OtpPurpose.SIGNUP,
         fullName: dto.fullName.trim(),
         passwordHash,
         otpCode,
@@ -63,7 +64,7 @@ export class AuthService {
       { upsert: true, new: true },
     );
 
-    await this.sendOtpEmail(email, otpCode);
+    await this.sendOtpEmail(email, otpCode, OtpPurpose.SIGNUP);
 
     return {
       status: 'PENDING_VERIFICATION',
@@ -71,7 +72,7 @@ export class AuthService {
     };
   }
 
-  async login(dto: LoginDto): Promise<AuthResponse> {
+  async login(dto: LoginDto): Promise<{ status: string; email: string }> {
     const email = dto.email.trim().toLowerCase();
     const user = await this.usersService.findByEmailWithPassword(email);
 
@@ -99,6 +100,70 @@ export class AuthService {
         'Your account has been disabled. Contact your administrator.',
       );
     }
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 mins expiry
+
+    await this.otpVerificationModel.findOneAndUpdate(
+      { email },
+      {
+        $set: { purpose: OtpPurpose.LOGIN, otpCode, expiresAt },
+        $unset: { fullName: '', passwordHash: '', workspaceName: '' },
+      },
+      { upsert: true, new: true },
+    );
+
+    await this.sendOtpEmail(email, otpCode, OtpPurpose.LOGIN);
+
+    return {
+      status: 'OTP_REQUIRED',
+      email,
+    };
+  }
+
+  async verifyLoginOtp(dto: VerifyOtpDto): Promise<AuthResponse> {
+    const email = dto.email.trim().toLowerCase();
+    const verification = await this.otpVerificationModel.findOne({ email }).exec();
+
+    if (!verification || verification.purpose !== OtpPurpose.LOGIN) {
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'VERIFICATION_NOT_FOUND',
+        'No verification request found for this email. Please sign in again.',
+      );
+    }
+
+    if (verification.expiresAt < new Date()) {
+      await this.otpVerificationModel.deleteOne({ email }).exec();
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'VERIFICATION_EXPIRED',
+        'Verification code has expired. Please sign in again.',
+      );
+    }
+
+    if (verification.otpCode !== dto.code) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_OTP',
+        'Invalid verification code. Please check and try again.',
+      );
+    }
+
+    const user = await this.usersService.findByEmailWithPassword(email);
+    if (!user) {
+      throw new AppException(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Unauthorized');
+    }
+
+    if (user.status === UserAccountStatus.DISABLED) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'ACCOUNT_DISABLED',
+        'Your account has been disabled. Contact your administrator.',
+      );
+    }
+
+    await this.otpVerificationModel.deleteOne({ email }).exec();
 
     return this.buildAuthResponse(user);
   }
@@ -203,7 +268,7 @@ export class AuthService {
     const email = dto.email.trim().toLowerCase();
     const verification = await this.otpVerificationModel.findOne({ email }).exec();
 
-    if (!verification) {
+    if (!verification || verification.purpose !== OtpPurpose.SIGNUP) {
       throw new AppException(
         HttpStatus.NOT_FOUND,
         'VERIFICATION_NOT_FOUND',
@@ -235,6 +300,14 @@ export class AuthService {
         HttpStatus.CONFLICT,
         'EMAIL_ALREADY_EXISTS',
         'An account with this email already exists',
+      );
+    }
+
+    if (!verification.fullName || !verification.passwordHash) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'VERIFICATION_NOT_FOUND',
+        'No verification request found for this email. Please sign up again.',
       );
     }
 
@@ -315,15 +388,19 @@ export class AuthService {
     verification.expiresAt = expiresAt;
     await verification.save();
 
-    await this.sendOtpEmail(email, otpCode);
+    await this.sendOtpEmail(email, otpCode, verification.purpose);
 
     return {
-      status: 'PENDING_VERIFICATION',
+      status: verification.purpose === OtpPurpose.LOGIN ? 'OTP_REQUIRED' : 'PENDING_VERIFICATION',
       email,
     };
   }
 
-  private async sendOtpEmail(email: string, otpCode: string): Promise<void> {
+  private async sendOtpEmail(
+    email: string,
+    otpCode: string,
+    purpose: OtpPurpose = OtpPurpose.SIGNUP,
+  ): Promise<void> {
     const host = this.configService.get<string>('systemEmail.host');
     const port = this.configService.get<number>('systemEmail.port');
     const user = this.configService.get<string>('systemEmail.user');
@@ -339,6 +416,17 @@ export class AuthService {
       return;
     }
 
+    const isLogin = purpose === OtpPurpose.LOGIN;
+    const subject = isLogin
+      ? 'Your sign-in code - Email Marketing Tool'
+      : 'Verify your email address - Email Marketing Tool';
+    const introText = isLogin
+      ? 'Use the following 6-digit code to finish signing in to your account:'
+      : 'Thank you for signing up! Please use the following 6-digit code to verify your email address and complete your account setup:';
+    const disclaimerText = isLogin
+      ? 'This code will expire in 15 minutes. If you did not attempt to sign in, you can ignore this email and your password will remain unchanged.'
+      : 'This code will expire in 15 minutes. If you did not request this, you can ignore this email.';
+
     try {
       const transporter = createTransport({
         host,
@@ -350,16 +438,16 @@ export class AuthService {
       await transporter.sendMail({
         from: from || `"Email Marketing Tool" <${user}>`,
         to: email,
-        subject: 'Verify your email address - Email Marketing Tool',
+        subject,
         text: `Your verification code is ${otpCode}. It is valid for 15 minutes.`,
         html: `
           <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
-            <h2 style="color: #1f2937; margin-bottom: 20px;">Email Verification</h2>
-            <p style="color: #4b5563; font-size: 16px; line-height: 24px;">Thank you for signing up! Please use the following 6-digit code to verify your email address and complete your account setup:</p>
+            <h2 style="color: #1f2937; margin-bottom: 20px;">${isLogin ? 'Sign-in Verification' : 'Email Verification'}</h2>
+            <p style="color: #4b5563; font-size: 16px; line-height: 24px;">${introText}</p>
             <div style="background-color: #f3f4f6; padding: 15px; border-radius: 6px; text-align: center; margin: 25px 0;">
               <span style="font-size: 32px; font-weight: bold; letter-spacing: 5px; color: #1f2937;">${otpCode}</span>
             </div>
-            <p style="color: #9ca3af; font-size: 14px;">This code will expire in 15 minutes. If you did not request this, you can ignore this email.</p>
+            <p style="color: #9ca3af; font-size: 14px;">${disclaimerText}</p>
           </div>
         `,
       });

@@ -32,6 +32,11 @@ export interface SignupOtpResponse {
   message?: string;
 }
 
+export interface LoginOtpResponse {
+  status: 'OTP_REQUIRED';
+  email: string;
+}
+
 export interface VerifyOtpInput {
   email: string;
   code: string;

@@ -30,7 +30,13 @@ function isAuthRequest(url: string | undefined): boolean {
     return false;
   }
 
-  return url.includes('/auth/login') || url.includes('/auth/signup');
+  return (
+    url.includes('/auth/login') ||
+    url.includes('/auth/signup') ||
+    url.includes('/auth/verify-login-otp') ||
+    url.includes('/auth/verify-otp') ||
+    url.includes('/auth/resend-otp')
+  );
 }
 
 apiClient.interceptors.response.use(

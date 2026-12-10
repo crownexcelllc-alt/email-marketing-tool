@@ -1,5 +1,13 @@
 import { apiRequest } from '@/lib/api/fetcher';
-import type { AuthSession, AuthUser, LoginInput, SignupInput, SignupOtpResponse, VerifyOtpInput } from '@/lib/types/auth';
+import type {
+  AuthSession,
+  AuthUser,
+  LoginInput,
+  LoginOtpResponse,
+  SignupInput,
+  SignupOtpResponse,
+  VerifyOtpInput,
+} from '@/lib/types/auth';
 
 function getRecord(input: unknown): Record<string, unknown> | null {
   if (input !== null && typeof input === 'object' && !Array.isArray(input)) {
@@ -73,10 +81,28 @@ function normalizeSession(input: unknown): AuthSession {
   };
 }
 
-export async function loginRequest(input: LoginInput): Promise<AuthSession> {
+export async function loginRequest(input: LoginInput): Promise<LoginOtpResponse> {
   const payload = await apiRequest<unknown, LoginInput>({
     method: 'POST',
     url: '/auth/login',
+    data: input,
+  });
+
+  const record = getRecord(payload);
+  if (!record || record.status !== 'OTP_REQUIRED') {
+    throw new Error('Invalid response received from login API.');
+  }
+
+  return {
+    status: 'OTP_REQUIRED',
+    email: getString(record, ['email']) || input.email,
+  };
+}
+
+export async function verifyLoginOtpRequest(input: VerifyOtpInput): Promise<AuthSession> {
+  const payload = await apiRequest<unknown, VerifyOtpInput>({
+    method: 'POST',
+    url: '/auth/verify-login-otp',
     data: input,
   });
 
@@ -123,7 +149,7 @@ export async function verifyOtpRequest(input: VerifyOtpInput): Promise<AuthSessi
   return normalizeSession(payload);
 }
 
-export async function resendOtpRequest(email: string): Promise<SignupOtpResponse> {
+export async function resendOtpRequest(email: string): Promise<{ status: string; email: string }> {
   const payload = await apiRequest<unknown, { email: string }>({
     method: 'POST',
     url: '/auth/resend-otp',
@@ -131,12 +157,12 @@ export async function resendOtpRequest(email: string): Promise<SignupOtpResponse
   });
 
   const record = getRecord(payload);
-  if (!record || record.status !== 'PENDING_VERIFICATION') {
+  if (!record || (record.status !== 'PENDING_VERIFICATION' && record.status !== 'OTP_REQUIRED')) {
     throw new Error('Invalid response received from resend OTP API.');
   }
 
   return {
-    status: 'PENDING_VERIFICATION',
+    status: record.status,
     email: getString(record, ['email']) || '',
   };
 }

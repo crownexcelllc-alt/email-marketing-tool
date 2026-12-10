@@ -1,16 +1,25 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 
+export enum OtpPurpose {
+  SIGNUP = 'signup',
+  LOGIN = 'login',
+}
+
 @Schema({ timestamps: true, collection: 'otp_verifications' })
 export class OtpVerification {
   @Prop({ required: true, lowercase: true, trim: true })
   email!: string;
 
-  @Prop({ required: true, trim: true })
-  fullName!: string;
+  @Prop({ required: true, enum: OtpPurpose, default: OtpPurpose.SIGNUP })
+  purpose!: OtpPurpose;
 
-  @Prop({ required: true })
-  passwordHash!: string;
+  /** Only set for signup-purpose records (pending account creation). */
+  @Prop({ trim: true })
+  fullName?: string;
+
+  @Prop()
+  passwordHash?: string;
 
   @Prop({ required: true })
   otpCode!: string;

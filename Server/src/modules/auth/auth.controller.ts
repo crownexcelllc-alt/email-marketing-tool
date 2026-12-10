@@ -33,8 +33,14 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  login(@Body() dto: LoginDto): Promise<AuthResponse> {
+  login(@Body() dto: LoginDto): Promise<{ status: string; email: string }> {
     return this.authService.login(dto);
+  }
+
+  @Post('verify-login-otp')
+  @HttpCode(HttpStatus.OK)
+  verifyLoginOtp(@Body() dto: VerifyOtpDto): Promise<AuthResponse> {
+    return this.authService.verifyLoginOtp(dto);
   }
 
   @Get('me')
