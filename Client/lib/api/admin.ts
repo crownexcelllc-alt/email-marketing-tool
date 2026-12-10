@@ -1,0 +1,49 @@
+import { apiRequest } from '@/lib/api/fetcher';
+import type {
+  AdminUser,
+  AdminWorkspaceOption,
+  CreateAdminUserInput,
+  UpdateAdminUserInput,
+} from '@/lib/types/admin';
+
+export async function listAdminUsers(): Promise<AdminUser[]> {
+  return apiRequest<AdminUser[]>({ method: 'GET', url: '/admin/users' });
+}
+
+export async function listAdminWorkspaceOptions(): Promise<AdminWorkspaceOption[]> {
+  return apiRequest<AdminWorkspaceOption[]>({ method: 'GET', url: '/admin/users/workspaces' });
+}
+
+export async function createAdminUser(input: CreateAdminUserInput): Promise<AdminUser> {
+  return apiRequest<AdminUser, CreateAdminUserInput>({
+    method: 'POST',
+    url: '/admin/users',
+    data: input,
+  });
+}
+
+export async function updateAdminUser(
+  id: string,
+  input: UpdateAdminUserInput,
+): Promise<AdminUser> {
+  return apiRequest<AdminUser, UpdateAdminUserInput>({
+    method: 'PATCH',
+    url: `/admin/users/${id}`,
+    data: input,
+  });
+}
+
+export async function resetAdminUserPassword(id: string, newPassword: string): Promise<void> {
+  await apiRequest<{ status: string }, { newPassword: string }>({
+    method: 'POST',
+    url: `/admin/users/${id}/reset-password`,
+    data: { newPassword },
+  });
+}
+
+export async function deleteAdminUser(id: string): Promise<void> {
+  await apiRequest<{ status: string }>({
+    method: 'DELETE',
+    url: `/admin/users/${id}`,
+  });
+}

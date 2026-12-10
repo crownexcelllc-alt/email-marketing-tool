@@ -13,6 +13,9 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permission } from '../../common/constants/permission.enum';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -35,7 +38,8 @@ import {
 } from './types/contact.response';
 
 @Controller('contacts')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermission(Permission.CONTACTS)
 export class ContactsController {
   constructor(private readonly contactsService: ContactsService) {}
 
@@ -72,16 +76,12 @@ export class ContactsController {
   }
 
   @Get('categories/summary')
-  getCategorySummary(
-    @CurrentUser() authUser: AuthUser,
-  ): Promise<ContactCategorySummaryResponse> {
+  getCategorySummary(@CurrentUser() authUser: AuthUser): Promise<ContactCategorySummaryResponse> {
     return this.contactsService.getCategorySummary(authUser);
   }
 
   @Get('import-history')
-  getImportHistory(
-    @CurrentUser() authUser: AuthUser,
-  ): Promise<ContactImportHistoryListResponse> {
+  getImportHistory(@CurrentUser() authUser: AuthUser): Promise<ContactImportHistoryListResponse> {
     return this.contactsService.getImportHistory(authUser);
   }
 

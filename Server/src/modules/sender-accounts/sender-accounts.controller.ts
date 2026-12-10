@@ -10,6 +10,9 @@
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permission } from '../../common/constants/permission.enum';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -24,7 +27,8 @@ import {
 } from './types/sender-account.response';
 
 @Controller('sender-accounts')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermission(Permission.SENDER_ACCOUNTS)
 export class SenderAccountsController {
   constructor(private readonly senderAccountsService: SenderAccountsService) {}
 

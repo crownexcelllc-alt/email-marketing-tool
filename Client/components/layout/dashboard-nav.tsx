@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { DASHBOARD_NAV_ITEMS, isActiveDashboardRoute } from '@/lib/constants/dashboard-nav';
+import { getVisibleNavItems, isActiveDashboardRoute } from '@/lib/constants/dashboard-nav';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import { cn } from '@/lib/utils';
 
 interface DashboardNavProps {
@@ -11,10 +12,12 @@ interface DashboardNavProps {
 
 export function DashboardNav({ onNavigate }: DashboardNavProps) {
   const pathname = usePathname();
+  const user = useAuthStore((state) => state.user);
+  const navItems = getVisibleNavItems(user);
 
   return (
     <nav className="space-y-1">
-      {DASHBOARD_NAV_ITEMS.map((item) => {
+      {navItems.map((item) => {
         const isActive = isActiveDashboardRoute(pathname, item.href);
         const Icon = item.icon;
 

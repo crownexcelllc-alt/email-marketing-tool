@@ -25,7 +25,6 @@ export class OtpVerification {
   updatedAt!: Date;
 }
 
-
 export type OtpVerificationDocument = HydratedDocument<OtpVerification>;
 export const OtpVerificationSchema = SchemaFactory.createForClass(OtpVerification);
 

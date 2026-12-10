@@ -44,12 +44,28 @@ export class WorkspacesService {
     return this.workspaceModel.findById(workspaceId).exec();
   }
 
+  /** All workspaces, newest first — for the Super Admin panel's workspace picker. */
+  async listAll(): Promise<WorkspaceDocument[]> {
+    return this.workspaceModel.find().sort({ createdAt: -1 }).exec();
+  }
+
+  async addMember(workspaceId: string, userId: string, role: WorkspaceRole): Promise<void> {
+    await this.workspaceModel
+      .updateOne(
+        { _id: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID') },
+        {
+          $addToSet: {
+            members: { userId: this.toObjectId(userId, 'INVALID_USER_ID'), role },
+          },
+        },
+      )
+      .exec();
+  }
+
   async ensureCategories(workspaceId: string, categories: string[]): Promise<void> {
     const normalized = Array.from(
       new Set(
-        categories
-          .map((category) => category.trim())
-          .filter((category) => category.length > 0),
+        categories.map((category) => category.trim()).filter((category) => category.length > 0),
       ),
     );
 

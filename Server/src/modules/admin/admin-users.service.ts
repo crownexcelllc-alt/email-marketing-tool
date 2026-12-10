@@ -1,0 +1,228 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { hash } from 'bcryptjs';
+import { AppException } from '../../common/exceptions/app.exception';
+import {
+  ALL_PERMISSIONS_WILDCARD,
+  PERMISSION_VALUES,
+} from '../../common/constants/permission.enum';
+import { UserAccountStatus, UserDocument } from '../users/schemas/user.schema';
+import { UsersService } from '../users/users.service';
+import { WorkspaceRole } from '../workspaces/constants/workspace-role.enum';
+import { WorkspacesService } from '../workspaces/workspaces.service';
+import { CreateAdminUserDto } from './dto/create-admin-user.dto';
+import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
+import {
+  AdminUserResponse,
+  AdminUserWorkspaceSummary,
+  AdminWorkspaceOption,
+} from './types/admin-user.response';
+
+const PASSWORD_SALT_ROUNDS = 12;
+
+@Injectable()
+export class AdminUsersService {
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly workspacesService: WorkspacesService,
+  ) {}
+
+  async listUsers(): Promise<AdminUserResponse[]> {
+    const [users, workspaces] = await Promise.all([
+      this.usersService.listAll(),
+      this.workspacesService.listAll(),
+    ]);
+
+    const workspaceNameById = new Map(workspaces.map((ws) => [ws.id, ws.name]));
+
+    return users.map((user) => this.toResponse(user, workspaceNameById));
+  }
+
+  async listWorkspaceOptions(): Promise<AdminWorkspaceOption[]> {
+    const workspaces = await this.workspacesService.listAll();
+    return workspaces.map((ws) => ({ id: ws.id, name: ws.name }));
+  }
+
+  async createUser(dto: CreateAdminUserDto, actingAdminId: string): Promise<AdminUserResponse> {
+    const email = dto.email.trim().toLowerCase();
+    const existing = await this.usersService.findByEmail(email);
+    if (existing) {
+      throw new AppException(
+        HttpStatus.CONFLICT,
+        'EMAIL_ALREADY_EXISTS',
+        'An account with this email already exists',
+      );
+    }
+
+    const permissions = this.validatePermissions(dto.permissions);
+    const passwordHash = await hash(dto.password, PASSWORD_SALT_ROUNDS);
+
+    let user = await this.usersService.createUserAsAdmin({
+      fullName: dto.fullName.trim(),
+      email,
+      passwordHash,
+      isSuperAdmin: dto.isSuperAdmin ?? false,
+      permissions,
+      createdByAdminId: actingAdminId,
+    });
+
+    try {
+      if (dto.workspaceId) {
+        const workspace = await this.workspacesService.findById(dto.workspaceId);
+        if (!workspace) {
+          throw new AppException(
+            HttpStatus.NOT_FOUND,
+            'WORKSPACE_NOT_FOUND',
+            'Workspace not found',
+          );
+        }
+
+        const role = dto.workspaceRole ?? WorkspaceRole.MEMBER;
+        const updated = await this.usersService.assignDefaultWorkspace(
+          user.id,
+          dto.workspaceId,
+          role,
+        );
+        await this.workspacesService.addMember(dto.workspaceId, user.id, role);
+        if (updated) user = updated;
+      } else {
+        const workspace = await this.workspacesService.createDefaultWorkspaceForUser({
+          ownerUserId: user.id,
+          ownerFullName: user.fullName,
+        });
+        const updated = await this.usersService.assignDefaultWorkspace(
+          user.id,
+          workspace.id,
+          WorkspaceRole.OWNER,
+        );
+        if (updated) user = updated;
+      }
+    } catch (error: unknown) {
+      // Don't leave an orphaned user account if workspace setup fails.
+      await this.usersService.deleteById(user.id);
+      if (error instanceof AppException) {
+        throw error;
+      }
+      throw new AppException(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        'USER_WORKSPACE_SETUP_FAILED',
+        'Unable to complete workspace setup for the new user.',
+      );
+    }
+
+    const workspaceNameById = await this.workspaceNameMap();
+    return this.toResponse(user, workspaceNameById);
+  }
+
+  async updateUser(
+    userId: string,
+    dto: UpdateAdminUserDto,
+    actingAdminId: string,
+  ): Promise<AdminUserResponse> {
+    if (userId === actingAdminId) {
+      if (dto.isSuperAdmin === false) {
+        throw new AppException(
+          HttpStatus.BAD_REQUEST,
+          'CANNOT_REVOKE_OWN_SUPER_ADMIN',
+          'You cannot remove your own Super Admin access.',
+        );
+      }
+      if (dto.status === UserAccountStatus.DISABLED) {
+        throw new AppException(
+          HttpStatus.BAD_REQUEST,
+          'CANNOT_DISABLE_SELF',
+          'You cannot disable your own account.',
+        );
+      }
+    }
+
+    const permissions =
+      dto.permissions !== undefined ? this.validatePermissions(dto.permissions) : undefined;
+
+    const updated = await this.usersService.updateUserAdmin(userId, {
+      fullName: dto.fullName,
+      isSuperAdmin: dto.isSuperAdmin,
+      permissions,
+      status: dto.status,
+    });
+
+    if (!updated) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'USER_NOT_FOUND', 'User not found');
+    }
+
+    const workspaceNameById = await this.workspaceNameMap();
+    return this.toResponse(updated, workspaceNameById);
+  }
+
+  async deleteUser(userId: string, actingAdminId: string): Promise<void> {
+    if (userId === actingAdminId) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'CANNOT_DELETE_SELF',
+        'You cannot delete your own account.',
+      );
+    }
+
+    await this.usersService.deleteById(userId);
+  }
+
+  async resetPassword(userId: string, newPassword: string): Promise<void> {
+    const passwordHash = await hash(newPassword, PASSWORD_SALT_ROUNDS);
+    const updated = await this.usersService.setPasswordHash(userId, passwordHash);
+    if (!updated) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'USER_NOT_FOUND', 'User not found');
+    }
+  }
+
+  /** Accepts '*' or any real Permission key; rejects anything else. */
+  private validatePermissions(permissions: string[] | undefined): string[] {
+    if (!permissions || permissions.length === 0) {
+      return [ALL_PERMISSIONS_WILDCARD];
+    }
+
+    const invalid = permissions.filter(
+      (p) => p !== ALL_PERMISSIONS_WILDCARD && !PERMISSION_VALUES.includes(p as never),
+    );
+    if (invalid.length > 0) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_PERMISSION',
+        `Unknown permission key(s): ${invalid.join(', ')}`,
+      );
+    }
+
+    return permissions.includes(ALL_PERMISSIONS_WILDCARD)
+      ? [ALL_PERMISSIONS_WILDCARD]
+      : permissions;
+  }
+
+  private async workspaceNameMap(): Promise<Map<string, string>> {
+    const workspaces = await this.workspacesService.listAll();
+    return new Map(workspaces.map((ws) => [ws.id, ws.name]));
+  }
+
+  private toResponse(
+    user: UserDocument,
+    workspaceNameById: Map<string, string>,
+  ): AdminUserResponse {
+    const workspaces: AdminUserWorkspaceSummary[] = (user.workspaces ?? []).map((wr) => {
+      const workspaceId = wr.workspaceId.toString();
+      return {
+        workspaceId,
+        workspaceName: workspaceNameById.get(workspaceId) ?? 'Unknown workspace',
+        role: wr.role,
+      };
+    });
+
+    return {
+      id: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      isSuperAdmin: user.isSuperAdmin ?? false,
+      permissions: user.permissions?.length ? user.permissions : [ALL_PERMISSIONS_WILDCARD],
+      status: user.status ?? UserAccountStatus.ACTIVE,
+      workspaces,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
+  }
+}

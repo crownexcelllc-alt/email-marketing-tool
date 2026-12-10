@@ -6,7 +6,9 @@ import { Model } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
 import { createTransport } from 'nodemailer';
 import { AppException } from '../../common/exceptions/app.exception';
+import { ALL_PERMISSIONS_WILDCARD } from '../../common/constants/permission.enum';
 import { AuthUser } from '../../common/types/auth-user.type';
+import { UserAccountStatus } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
 import { WorkspaceRole } from '../workspaces/constants/workspace-role.enum';
 import { WorkspacesService } from '../workspaces/workspaces.service';
@@ -90,6 +92,14 @@ export class AuthService {
       );
     }
 
+    if (user.status === UserAccountStatus.DISABLED) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'ACCOUNT_DISABLED',
+        'Your account has been disabled. Contact your administrator.',
+      );
+    }
+
     return this.buildAuthResponse(user);
   }
 
@@ -110,6 +120,9 @@ export class AuthService {
     defaultWorkspaceId?: { toString: () => string } | null;
     workspaces?: Array<{ workspaceId: { toString: () => string }; role: WorkspaceRole }>;
     fullName: string;
+    isSuperAdmin?: boolean;
+    permissions?: string[];
+    status?: UserAccountStatus;
     createdAt?: Date;
     updatedAt?: Date;
   }): AuthResponse {
@@ -129,9 +142,12 @@ export class AuthService {
     };
   }
 
-  private resolveWorkspaceRoles(user: {
-    workspaces?: Array<{ workspaceId: { toString: () => string }; role: WorkspaceRole }>;
-  }, workspaceId?: string): WorkspaceRole[] {
+  private resolveWorkspaceRoles(
+    user: {
+      workspaces?: Array<{ workspaceId: { toString: () => string }; role: WorkspaceRole }>;
+    },
+    workspaceId?: string,
+  ): WorkspaceRole[] {
     if (!workspaceId || !user.workspaces?.length) {
       return [];
     }
@@ -160,6 +176,9 @@ export class AuthService {
     email: string;
     defaultWorkspaceId?: { toString: () => string } | null;
     workspaces?: Array<{ workspaceId: { toString: () => string }; role: WorkspaceRole }>;
+    isSuperAdmin?: boolean;
+    permissions?: string[];
+    status?: UserAccountStatus;
     createdAt?: Date;
     updatedAt?: Date;
   }): PublicUserProfile {
@@ -172,6 +191,9 @@ export class AuthService {
         workspaceId: workspaceRole.workspaceId.toString(),
         role: workspaceRole.role,
       })),
+      isSuperAdmin: user.isSuperAdmin ?? false,
+      permissions: user.permissions?.length ? user.permissions : [ALL_PERMISSIONS_WILDCARD],
+      status: user.status ?? UserAccountStatus.ACTIVE,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -300,7 +322,6 @@ export class AuthService {
       email,
     };
   }
-
 
   private async sendOtpEmail(email: string, otpCode: string): Promise<void> {
     const host = this.configService.get<string>('systemEmail.host');

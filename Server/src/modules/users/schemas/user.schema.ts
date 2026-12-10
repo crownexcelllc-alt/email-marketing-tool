@@ -4,6 +4,7 @@ import {
   WORKSPACE_ROLE_VALUES,
   WorkspaceRole,
 } from '../../workspaces/constants/workspace-role.enum';
+import { ALL_PERMISSIONS_WILDCARD } from '../../../common/constants/permission.enum';
 
 @Schema({ _id: false })
 export class UserWorkspaceRole {
@@ -13,6 +14,12 @@ export class UserWorkspaceRole {
   @Prop({ required: true, enum: WORKSPACE_ROLE_VALUES })
   role!: WorkspaceRole;
 }
+
+export enum UserAccountStatus {
+  ACTIVE = 'active',
+  DISABLED = 'disabled',
+}
+export const USER_ACCOUNT_STATUS_VALUES = Object.values(UserAccountStatus);
 
 @Schema({ timestamps: true, collection: 'users' })
 export class User {
@@ -33,6 +40,30 @@ export class User {
 
   @Prop({ type: [UserWorkspaceRole], default: [] })
   workspaces!: UserWorkspaceRole[];
+
+  /** Platform-level super admin: bypasses every permission check, can manage all users. */
+  @Prop({ type: Boolean, default: false })
+  isSuperAdmin!: boolean;
+
+  /**
+   * Feature permission keys (see Permission enum). Defaults to the wildcard
+   * ['*'] for every existing/self-signup account, meaning unrestricted —
+   * exactly today's behavior. Restriction only applies once a Super Admin
+   * explicitly narrows this to a specific subset.
+   */
+  @Prop({ type: [String], default: [ALL_PERMISSIONS_WILDCARD] })
+  permissions!: string[];
+
+  /** DISABLED blocks login and invalidates existing sessions immediately. */
+  @Prop({ type: String, enum: USER_ACCOUNT_STATUS_VALUES, default: UserAccountStatus.ACTIVE })
+  status!: UserAccountStatus;
+
+  /** Set when a Super Admin created this account directly (vs. self-signup). */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User', default: null })
+  createdByAdminId!: Types.ObjectId | null;
+
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export type UserDocument = HydratedDocument<User>;

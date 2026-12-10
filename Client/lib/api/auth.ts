@@ -42,7 +42,17 @@ function normalizeUser(input: unknown): AuthUser {
   const workspaceId =
     getString(record, ['workspaceId', 'activeWorkspaceId', 'defaultWorkspaceId']) ?? undefined;
 
-  return { id, email, fullName, workspaceId, roles };
+  const isSuperAdmin = record.isSuperAdmin === true;
+
+  const permissionsValue = record.permissions;
+  const permissions =
+    Array.isArray(permissionsValue) && permissionsValue.every((p) => typeof p === 'string')
+      ? permissionsValue
+      : ['*'];
+
+  const status = record.status === 'disabled' ? 'disabled' : 'active';
+
+  return { id, email, fullName, workspaceId, roles, isSuperAdmin, permissions, status };
 }
 
 function normalizeSession(input: unknown): AuthSession {

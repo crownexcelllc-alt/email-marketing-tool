@@ -1,4 +1,5 @@
 ﻿import { WorkspaceRole } from '../../workspaces/constants/workspace-role.enum';
+import { UserAccountStatus } from '../../users/schemas/user.schema';
 
 export interface PublicUserProfile {
   id: string;
@@ -9,6 +10,9 @@ export interface PublicUserProfile {
     workspaceId: string;
     role: WorkspaceRole;
   }>;
+  isSuperAdmin: boolean;
+  permissions: string[];
+  status: UserAccountStatus;
   createdAt?: Date;
   updatedAt?: Date;
 }

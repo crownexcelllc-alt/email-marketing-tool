@@ -17,5 +17,6 @@ export const ROUTES = {
     analytics: '/dashboard/analytics',
     history: '/dashboard/history',
     settings: '/dashboard/settings',
+    admin: '/dashboard/admin',
   },
 } as const;

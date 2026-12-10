@@ -36,7 +36,13 @@ function isAuthRequest(url: string | undefined): boolean {
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiErrorResponse>) => {
-    if (error.response?.status === 401 && !isAuthRequest(error.config?.url)) {
+    const errorCode = error.response?.data?.error?.code;
+    // ACCOUNT_DISABLED comes back as 403 (valid credentials, just blocked) but
+    // should force the same logout+redirect as an expired/invalid session.
+    const isSessionInvalidated =
+      error.response?.status === 401 || errorCode === 'ACCOUNT_DISABLED';
+
+    if (isSessionInvalidated && !isAuthRequest(error.config?.url)) {
       clearAuthSession();
 
       if (typeof window !== 'undefined' && !isHandlingUnauthorized) {

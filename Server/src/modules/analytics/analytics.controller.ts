@@ -1,13 +1,17 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { EventQueryFiltersDto } from '../../common/dto/event-query-filters.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permission } from '../../common/constants/permission.enum';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AnalyticsService } from './analytics.service';
 
 @Controller('analytics')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermission(Permission.ANALYTICS)
 export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
 

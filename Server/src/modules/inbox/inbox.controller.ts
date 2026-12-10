@@ -1,5 +1,8 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permission } from '../../common/constants/permission.enum';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ComposeDto } from './dto/compose.dto';
@@ -9,7 +12,8 @@ import { SuggestReplyDto } from './dto/suggest-reply.dto';
 import { InboxService } from './inbox.service';
 
 @Controller('inbox')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermission(Permission.INBOX)
 export class InboxController {
   constructor(private readonly inboxService: InboxService) {}
 

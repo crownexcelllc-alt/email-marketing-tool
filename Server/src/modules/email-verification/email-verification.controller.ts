@@ -1,5 +1,8 @@
 import { Body, Controller, Delete, Get, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permission } from '../../common/constants/permission.enum';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { VerifyContactsDto } from './dto/verify-contacts.dto';
@@ -13,7 +16,8 @@ import {
 import { EmailVerificationResult } from './types/email-verification.result';
 
 @Controller('email-verification')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermission(Permission.EMAIL_VERIFIER)
 export class EmailVerificationController {
   constructor(private readonly service: EmailVerificationService) {}
 

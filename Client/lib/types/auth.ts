@@ -4,6 +4,10 @@ export interface AuthUser {
   fullName?: string;
   workspaceId?: string;
   roles: string[];
+  isSuperAdmin: boolean;
+  /** Feature permission keys; includes '*' (wildcard) when unrestricted. */
+  permissions: string[];
+  status: 'active' | 'disabled';
 }
 
 export interface AuthSession {
