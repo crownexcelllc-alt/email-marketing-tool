@@ -1,5 +1,6 @@
 ﻿import { Module } from '@nestjs/common';
 import { AdminModule } from './modules/admin/admin.module';
+import { TeamModule } from './modules/team/team.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -37,6 +38,7 @@ import { HealthController } from './health.controller';
     UsersModule,
     WorkspacesModule,
     AdminModule,
+    TeamModule,
     SenderAccountsModule,
     WarmupModule,
     SettingsModule,

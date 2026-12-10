@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-export type SettingsTabKey = 'profile' | 'smtp' | 'whatsapp' | 'sendingLimits' | 'tracking';
+export type SettingsTabKey = 'profile' | 'team' | 'smtp' | 'whatsapp' | 'sendingLimits' | 'tracking';
 
 interface SettingsTabItem {
   key: SettingsTabKey;
@@ -9,6 +9,7 @@ interface SettingsTabItem {
 
 const SETTINGS_TABS: SettingsTabItem[] = [
   { key: 'profile', label: 'Profile' },
+  { key: 'team', label: 'Team & Workspace' },
   { key: 'smtp', label: 'SMTP Settings' },
   { key: 'whatsapp', label: 'WhatsApp Config' },
   { key: 'sendingLimits', label: 'Sending Limits' },

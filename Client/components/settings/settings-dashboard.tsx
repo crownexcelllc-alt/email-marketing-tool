@@ -7,6 +7,7 @@ import { SendingLimitsSettingsForm } from '@/components/settings/sending-limits-
 import { SettingsLoadingSkeleton } from '@/components/settings/settings-loading-skeleton';
 import { SettingsTabs, type SettingsTabKey } from '@/components/settings/settings-tabs';
 import { SmtpSettingsForm } from '@/components/settings/smtp-settings-form';
+import { TeamSettings } from '@/components/settings/team-settings';
 import { TrackingSettingsForm } from '@/components/settings/tracking-settings-form';
 import { WhatsAppSettingsForm } from '@/components/settings/whatsapp-settings-form';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,10 @@ const TAB_META: Record<SettingsTabKey, { title: string; description: string }> =
   profile: {
     title: 'Profile',
     description: 'Manage profile identity and default timezone preferences.',
+  },
+  team: {
+    title: 'Team & Workspace',
+    description: 'Name your workspace, add teammates, and choose what each of them can access.',
   },
   smtp: {
     title: 'SMTP Settings',
@@ -143,6 +148,10 @@ export function SettingsDashboard() {
           }
         />
       );
+    }
+
+    if (activeTab === 'team') {
+      return <TeamSettings />;
     }
 
     if (activeTab === 'smtp') {

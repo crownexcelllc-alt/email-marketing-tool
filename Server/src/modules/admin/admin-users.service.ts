@@ -3,7 +3,7 @@ import { hash } from 'bcryptjs';
 import { AppException } from '../../common/exceptions/app.exception';
 import {
   ALL_PERMISSIONS_WILDCARD,
-  PERMISSION_VALUES,
+  normalizePermissions,
 } from '../../common/constants/permission.enum';
 import { UserAccountStatus, UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
@@ -174,14 +174,8 @@ export class AdminUsersService {
   }
 
   /** Accepts '*' or any real Permission key; rejects anything else. */
-  private validatePermissions(permissions: string[] | undefined): string[] {
-    if (!permissions || permissions.length === 0) {
-      return [ALL_PERMISSIONS_WILDCARD];
-    }
-
-    const invalid = permissions.filter(
-      (p) => p !== ALL_PERMISSIONS_WILDCARD && !PERMISSION_VALUES.includes(p as never),
-    );
+  private validatePermissions(input: string[] | undefined): string[] {
+    const { permissions, invalid } = normalizePermissions(input);
     if (invalid.length > 0) {
       throw new AppException(
         HttpStatus.BAD_REQUEST,
@@ -190,9 +184,7 @@ export class AdminUsersService {
       );
     }
 
-    return permissions.includes(ALL_PERMISSIONS_WILDCARD)
-      ? [ALL_PERMISSIONS_WILDCARD]
-      : permissions;
+    return permissions;
   }
 
   private async workspaceNameMap(): Promise<Map<string, string>> {

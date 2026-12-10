@@ -113,6 +113,49 @@ export class UsersService {
       .exec();
   }
 
+  async listByWorkspace(workspaceId: string): Promise<UserDocument[]> {
+    return this.userModel
+      .find({ 'workspaces.workspaceId': this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID') })
+      .sort({ createdAt: 1 })
+      .exec();
+  }
+
+  async setWorkspaceRole(
+    userId: string,
+    workspaceId: string,
+    role: WorkspaceRole,
+  ): Promise<UserDocument | null> {
+    return this.userModel
+      .findOneAndUpdate(
+        {
+          _id: this.toObjectId(userId, 'INVALID_USER_ID'),
+          'workspaces.workspaceId': this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+        },
+        { $set: { 'workspaces.$.role': role } },
+        { returnDocument: 'after' },
+      )
+      .exec();
+  }
+
+  /** Drops the membership; falls back to another workspace as default if one remains. */
+  async removeWorkspace(userId: string, workspaceId: string): Promise<UserDocument | null> {
+    const workspaceObjectId = this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID');
+    const user = await this.userModel
+      .findByIdAndUpdate(
+        userId,
+        { $pull: { workspaces: { workspaceId: workspaceObjectId } } },
+        { returnDocument: 'after' },
+      )
+      .exec();
+
+    if (user && user.defaultWorkspaceId?.equals(workspaceObjectId)) {
+      user.defaultWorkspaceId = user.workspaces[0]?.workspaceId ?? null;
+      await user.save();
+    }
+
+    return user;
+  }
+
   async setPasswordHash(userId: string, passwordHash: string): Promise<UserDocument | null> {
     return this.userModel
       .findByIdAndUpdate(userId, { $set: { passwordHash } }, { returnDocument: 'after' })

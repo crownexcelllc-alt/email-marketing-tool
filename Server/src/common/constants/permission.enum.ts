@@ -24,3 +24,24 @@ export enum Permission {
 export const PERMISSION_VALUES = Object.values(Permission);
 
 export const ALL_PERMISSIONS_WILDCARD = '*';
+
+/** Empty/absent → ['*'] (unrestricted); otherwise every key must be '*' or a real Permission. */
+export function normalizePermissions(permissions: string[] | undefined): {
+  permissions: string[];
+  invalid: string[];
+} {
+  if (!permissions || permissions.length === 0) {
+    return { permissions: [ALL_PERMISSIONS_WILDCARD], invalid: [] };
+  }
+
+  const invalid = permissions.filter(
+    (p) => p !== ALL_PERMISSIONS_WILDCARD && !PERMISSION_VALUES.includes(p as Permission),
+  );
+
+  return {
+    permissions: permissions.includes(ALL_PERMISSIONS_WILDCARD)
+      ? [ALL_PERMISSIONS_WILDCARD]
+      : permissions,
+    invalid,
+  };
+}

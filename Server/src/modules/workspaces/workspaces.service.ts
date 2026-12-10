@@ -62,6 +62,37 @@ export class WorkspacesService {
       .exec();
   }
 
+  async rename(workspaceId: string, name: string): Promise<WorkspaceDocument | null> {
+    return this.workspaceModel
+      .findByIdAndUpdate(
+        this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+        { $set: { name } },
+        { returnDocument: 'after', runValidators: true },
+      )
+      .exec();
+  }
+
+  async setMemberRole(workspaceId: string, userId: string, role: WorkspaceRole): Promise<void> {
+    await this.workspaceModel
+      .updateOne(
+        {
+          _id: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+          'members.userId': this.toObjectId(userId, 'INVALID_USER_ID'),
+        },
+        { $set: { 'members.$.role': role } },
+      )
+      .exec();
+  }
+
+  async removeMember(workspaceId: string, userId: string): Promise<void> {
+    await this.workspaceModel
+      .updateOne(
+        { _id: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID') },
+        { $pull: { members: { userId: this.toObjectId(userId, 'INVALID_USER_ID') } } },
+      )
+      .exec();
+  }
+
   async ensureCategories(workspaceId: string, categories: string[]): Promise<void> {
     const normalized = Array.from(
       new Set(
