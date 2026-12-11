@@ -7,6 +7,8 @@ import express, { Request, Response } from 'express';
 import { existsSync, mkdirSync } from 'fs';
 import { isAbsolute, join } from 'path';
 import { AppModule } from './app.module';
+import { createActivityLogMiddleware } from './modules/audit/activity-log.middleware';
+import { AuditService } from './modules/audit/audit.service';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 
@@ -61,6 +63,7 @@ async function bootstrap(): Promise<void> {
 
   app.use(express.json({ limit: requestBodyLimit }));
   app.use(express.urlencoded({ limit: requestBodyLimit, extended: true }));
+  app.use(createActivityLogMiddleware(app.get(AuditService), normalizedPrefix));
   app.use(templateImagesPublicPath, express.static(templateImagesDir));
   if (existsSync(templateLibraryDir)) {
     app.use(templateLibraryPublicPath, express.static(templateLibraryDir));

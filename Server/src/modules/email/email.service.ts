@@ -1,3 +1,5 @@
+import { AuditService } from '../audit/audit.service';
+import { ActivityLogLevel, ActivityLogSource } from '../audit/schemas/activity-log.schema';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Transporter, createTransport } from 'nodemailer';
@@ -108,6 +110,7 @@ export class EmailService {
     private readonly senderAccountSecretsService: SenderAccountSecretsService,
     private readonly suppressionService: SuppressionService,
     private readonly trackingLinkService: TrackingLinkService,
+    private readonly auditService: AuditService,
   ) {}
 
   health(): { module: string; status: string; next: string } {
@@ -1355,7 +1358,7 @@ export class EmailService {
       campaign.status = CampaignStatus.COMPLETED;
       campaign.stats.queuedRecipients = 0;
       campaign.completedAt = now;
-      await this.campaignModel
+      const result = await this.campaignModel
         .updateOne(
           {
             _id: campaignId,
@@ -1370,6 +1373,18 @@ export class EmailService {
           },
         )
         .exec();
+
+      if (result.modifiedCount > 0) {
+        this.auditService.record({
+          source: ActivityLogSource.SYSTEM,
+          level: failed > 0 ? ActivityLogLevel.WARNING : ActivityLogLevel.INFO,
+          category: 'campaigns',
+          action: `Campaign "${campaign.name}" completed — ${sent} sent, ${failed} failed, ${skipped} skipped`,
+          success: true,
+          workspaceId: campaign.workspaceId.toString(),
+          details: { campaignId: campaignId.toString(), sent, failed, skipped, total },
+        });
+      }
     }
   }
 

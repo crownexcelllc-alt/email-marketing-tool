@@ -34,6 +34,8 @@ import {
   QUEUE_WORKER_SKIP_WAITING_FOR_READY,
 } from '../queue.constants';
 import { QueueService } from '../queue.service';
+import { AuditService } from '../../audit/audit.service';
+import { ActivityLogLevel, ActivityLogSource } from '../../audit/schemas/activity-log.schema';
 
 interface CampaignSchedulerPayload {
   campaignId: string;
@@ -65,6 +67,7 @@ export class CampaignSchedulerProcessor extends WorkerHost {
     @InjectModel(WorkspaceSettings.name)
     private readonly workspaceSettingsModel: Model<WorkspaceSettings>,
     private readonly queueService: QueueService,
+    private readonly auditService: AuditService,
   ) {
     super();
   }
@@ -335,6 +338,19 @@ export class CampaignSchedulerProcessor extends WorkerHost {
     this.logger.log(
       `Scheduler created ${enqueueResults.length} send jobs for campaign=${campaign.id} with strategy=${strategy}`,
     );
+    this.auditService.record({
+      source: ActivityLogSource.SYSTEM,
+      category: 'campaigns',
+      action: `Campaign "${campaign.name}" sending — ${queuedRecipients} emails queued`,
+      success: true,
+      workspaceId: campaign.workspaceId.toString(),
+      details: {
+        campaignId: campaign.id,
+        queued: queuedRecipients,
+        waitingForTomorrow: skippedRecipients,
+        totalRecipients,
+      },
+    });
   }
 
   @OnWorkerEvent('failed')
@@ -343,6 +359,16 @@ export class CampaignSchedulerProcessor extends WorkerHost {
       `Campaign scheduler job failed id=${job.id} name=${job.name}: ${error.message}`,
       error.stack,
     );
+    this.auditService.record({
+      source: ActivityLogSource.SYSTEM,
+      level: ActivityLogLevel.ERROR,
+      category: 'campaigns',
+      action: 'Campaign could not be started by the scheduler',
+      success: false,
+      workspaceId: job.data?.workspaceId,
+      errorMessage: error.message,
+      details: { campaignId: job.data?.campaignId },
+    });
   }
 
   private async tryResumePausedCampaignAfterLimit(

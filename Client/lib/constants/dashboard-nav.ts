@@ -10,6 +10,7 @@ import {
   History,
   LayoutDashboard,
   Megaphone,
+  ScrollText,
   SendHorizontal,
   Settings,
   ShieldCheck,
@@ -84,6 +85,12 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
     label: 'Admin',
     href: ROUTES.dashboard.admin,
     icon: ShieldCheck,
+    superAdminOnly: true,
+  },
+  {
+    label: 'Logs',
+    href: ROUTES.dashboard.logs,
+    icon: ScrollText,
     superAdminOnly: true,
   },
 ];
