@@ -19,6 +19,7 @@ import { SemiGauge } from '@/components/dashboard/charts/semi-gauge';
 import { Sparkline } from '@/components/dashboard/charts/sparkline';
 import { DashboardOverviewSkeleton } from '@/components/dashboard/dashboard-overview-skeleton';
 import { getDashboardOverview } from '@/lib/api/dashboard';
+import { getTeam } from '@/lib/api/team';
 import { HttpClientError } from '@/lib/api/errors';
 import type {
   DashboardActivityChannel,
@@ -33,7 +34,12 @@ function getErrorMessage(error: unknown): string {
   return 'Unable to load dashboard data right now.';
 }
 
-function greetingFor(date: Date): string {
+function greetingFor(date: Date, workspaceName: string | null): string {
+  // Greet by workspace once we know it. Until then -- and for the rare
+  // account a Super Admin has narrowed out of Settings -- fall back to the
+  // time of day rather than showing a blank name or a placeholder.
+  if (workspaceName) return `Hi ${workspaceName}`;
+
   const hour = date.getHours();
   if (hour < 12) return 'Good morning';
   if (hour < 17) return 'Good afternoon';
@@ -72,6 +78,7 @@ export function DashboardOverview() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [workspaceName, setWorkspaceName] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true);
@@ -97,6 +104,24 @@ export function DashboardOverview() {
     const interval = window.setInterval(() => void loadDashboard(true), 15000);
     return () => window.clearInterval(interval);
   }, [loadDashboard]);
+
+  // Read once on mount, not on the 15s poll: the workspace name rarely
+  // changes and the greeting is the only thing here that needs it.
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const team = await getTeam();
+        if (active) setWorkspaceName(team.workspace.name);
+      } catch {
+        // Keep the time-of-day greeting. A name we cannot read is not worth
+        // an error message on a dashboard that is otherwise fine.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (loading) return <DashboardOverviewSkeleton />;
 
@@ -135,7 +160,7 @@ export function DashboardOverview() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-xl font-semibold text-gray-900">
-              {greetingFor(new Date())}
+              {greetingFor(new Date(), workspaceName)}
               <span
                 className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium"
                 style={{ backgroundColor: 'rgba(16,185,129,0.12)', color: '#047857' }}
