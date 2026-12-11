@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Marketing Platform',
-  description: 'SaaS marketing platform frontend',
+  title: 'Email Marketing | TechSolutionor',
+  description: 'Email marketing platform by TechSolutionor',
 };
 
 export default function RootLayout({
