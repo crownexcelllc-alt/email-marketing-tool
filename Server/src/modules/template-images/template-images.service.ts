@@ -545,13 +545,43 @@ export class TemplateImagesService {
     return {
       uploadDir,
       publicPath: media?.templateImages?.publicPath?.trim() || '/uploads/template-images',
-      publicBaseUrl: media?.templateImages?.publicBaseUrl?.trim() || '',
+      publicBaseUrl: media?.templateImages?.publicBaseUrl?.trim() || this.deriveBackendBaseUrl(),
       quotaBytes: Math.max(1, Math.floor((media?.templateImages?.quotaMb ?? 250) * 1024 * 1024)),
       maxFileBytes: Math.max(
         1,
         Math.floor((media?.templateImages?.maxFileSizeMb ?? 10) * 1024 * 1024),
       ),
     };
+  }
+
+  /**
+   * Image links must be absolute: a relative "/uploads/..." resolves against
+   * the frontend domain in the browser (404) and against nothing in a
+   * recipient's inbox. When TEMPLATE_IMAGES_PUBLIC_BASE_URL isn't set, use the
+   * backend's public address from TRACKING_BASE_URL. Uploads are served at
+   * the backend root (outside the API prefix), so a trailing "/<prefix>" is
+   * dropped.
+   */
+  private deriveBackendBaseUrl(): string {
+    const trackingBaseUrl =
+      this.configService.get<string>('tracking.baseUrl', { infer: true })?.trim() ||
+      this.configService.get<string>('TRACKING_BASE_URL')?.trim() ||
+      '';
+    if (!trackingBaseUrl) return '';
+
+    try {
+      const url = new URL(trackingBaseUrl);
+      const apiPrefix = (this.configService.get<string>('app.apiPrefix', { infer: true }) ?? '')
+        .trim()
+        .replace(/^\/+|\/+$/g, '');
+      let basePath = url.pathname.replace(/\/+$/, '');
+      if (apiPrefix && basePath.endsWith(`/${apiPrefix}`)) {
+        basePath = basePath.slice(0, -(apiPrefix.length + 1));
+      }
+      return `${url.origin}${basePath}`;
+    } catch {
+      return '';
+    }
   }
 
   private sanitizeBaseName(name: string): string {
