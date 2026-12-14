@@ -85,7 +85,10 @@ function buildPayload(
           : undefined,
     templateId: values.templateId,
     timezone: values.timezone,
-    startAt: values.scheduleMode === 'scheduled' ? values.startAt : undefined,
+    startAt:
+      values.scheduleMode === 'scheduled' && values.startAt
+        ? new Date(values.startAt).toISOString()
+        : undefined,
     sendingWindowStart: values.sendingWindowStart,
     sendingWindowEnd: values.sendingWindowEnd,
     dailyCap: values.dailyCap,

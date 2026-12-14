@@ -140,6 +140,14 @@ function getStatusBadgeVariant(status?: string): 'neutral' | 'success' | 'warnin
   }
 }
 
+function getBrowserTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
 function buildRerunDefaults(campaign: Campaign): CampaignBuilderFormValues {
   return {
     name: `${campaign.name} (rerun)`,
@@ -323,6 +331,11 @@ export function CampaignBuilder() {
     name: 'scheduleMode',
   }) ?? 'now';
 
+  const watchedTimezone = useWatch({
+    control: form.control,
+    name: 'timezone',
+  }) ?? 'UTC';
+
   const watchedCategoryName = useWatch({
     control: form.control,
     name: 'categoryName',
@@ -343,12 +356,18 @@ export function CampaignBuilder() {
   // Mount effect: Check for existing draft in localStorage
   useEffect(() => {
     if (typeof window !== 'undefined') {
+      const timezone = getBrowserTimezone();
+      form.setValue('timezone', timezone, { shouldDirty: false });
+
       const saved = localStorage.getItem('campaign_builder_draft');
       if (saved) {
         try {
           const parsed = JSON.parse(saved) as CampaignDraft;
           if (parsed && parsed.values && !isDraftEmpty(parsed.values)) {
-            setPendingDraft(parsed);
+            setPendingDraft({
+              ...parsed,
+              values: { ...parsed.values, timezone },
+            });
           }
         } catch (e) {
           console.error('Error parsing campaign draft:', e);
@@ -356,7 +375,7 @@ export function CampaignBuilder() {
       }
       setIsReadyToSave(true);
     }
-  }, []);
+  }, [form]);
 
   // Auto-save effect: only while the builder is open. An empty form never
   // overwrites the stored draft — that's cleared explicitly (launch / discard).
@@ -390,7 +409,7 @@ export function CampaignBuilder() {
   /** "Continue Editing" on the local unsaved-draft row. */
   const handleResumeDraft = () => {
     if (!pendingDraft) return;
-    form.reset(pendingDraft.values);
+    form.reset({ ...pendingDraft.values, timezone: getBrowserTimezone() });
     setCurrentStep(pendingDraft.currentStep);
     setActiveCampaignId(pendingDraft.activeCampaignId);
     setLastLaunchedCampaignId(null);
@@ -401,7 +420,7 @@ export function CampaignBuilder() {
 
   /** Top-right "+ Start New Campaign" button on the campaigns list. */
   const handleStartNewCampaign = () => {
-    form.reset(DEFAULT_CAMPAIGN_VALUES);
+    form.reset({ ...DEFAULT_CAMPAIGN_VALUES, timezone: getBrowserTimezone() });
     setActiveCampaignId(null);
     setLastLaunchedCampaignId(null);
     setCurrentStep(0);
@@ -411,7 +430,7 @@ export function CampaignBuilder() {
 
   /** "Continue Editing" on a draft row — resumes the same campaign in place. */
   const handleContinueDraft = (campaign: Campaign) => {
-    form.reset(buildResumeDraftDefaults(campaign));
+    form.reset({ ...buildResumeDraftDefaults(campaign), timezone: getBrowserTimezone() });
     setActiveCampaignId(campaign.id);
     setLastLaunchedCampaignId(null);
     setCurrentStep(0);
@@ -708,6 +727,7 @@ export function CampaignBuilder() {
     form.reset({
       ...buildRerunDefaults(campaign),
       categoryName: '',
+      timezone: getBrowserTimezone(),
     });
     setActiveCampaignId(null);
     setCurrentStep(4);
@@ -1204,14 +1224,15 @@ export function CampaignBuilder() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="timezone">Timezone</Label>
+              <Label htmlFor="timezone">Detected Timezone</Label>
               <Input
                 id="timezone"
                 className="border-zinc-800 bg-zinc-900 text-zinc-100"
-                placeholder="UTC"
-                {...form.register('timezone')}
+                value={watchedTimezone}
+                readOnly
+                aria-readonly="true"
               />
-              <FieldError message={form.formState.errors.timezone?.message} />
+              <p className="text-xs text-zinc-500">Automatically detected from your device.</p>
             </div>
 
             {watchedScheduleMode === 'scheduled' && (
