@@ -22,6 +22,7 @@ import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { TrackingLinkService } from '../tracking/tracking-link.service';
 import { EmailService } from '../email/email.service';
 import { CampaignsService } from './campaigns.service';
 import { SendTestEmailDto } from './dto/send-test-email.dto';
@@ -40,6 +41,7 @@ export class CampaignsController {
   constructor(
     private readonly campaignsService: CampaignsService,
     private readonly emailService: EmailService,
+    private readonly trackingLinks: TrackingLinkService,
   ) {}
 
   @Post('test-email')
@@ -73,6 +75,11 @@ export class CampaignsController {
     @CurrentUser() authUser: AuthUser,
   ): Promise<CampaignListResponse> {
     return this.campaignsService.findAll(query, authUser);
+  }
+
+  @Get('email-engagement')
+  emailEngagement(@CurrentUser() authUser: AuthUser) {
+    return this.campaignsService.emailEngagement(authUser);
   }
 
   @Get(':id/contacts')
@@ -129,9 +136,7 @@ export class CampaignsController {
     @CurrentUser() authUser: AuthUser,
     @Req() request: Request,
   ): Promise<CampaignResponse> {
-    const protocol = request.headers['x-forwarded-proto'] || request.protocol;
-    const host = request.headers['x-forwarded-host'] || request.get('host');
-    const trackingBaseUrl = `${protocol}://${host}`;
+    const trackingBaseUrl = this.resolveTrackingBaseUrl(request);
     return this.campaignsService.start(id, authUser, trackingBaseUrl);
   }
 
@@ -149,10 +154,14 @@ export class CampaignsController {
     @CurrentUser() authUser: AuthUser,
     @Req() request: Request,
   ): Promise<CampaignResponse> {
+    const trackingBaseUrl = this.resolveTrackingBaseUrl(request);
+    return this.campaignsService.resume(id, authUser, trackingBaseUrl);
+  }
+
+  private resolveTrackingBaseUrl(request: Request): string {
     const protocol = request.headers['x-forwarded-proto'] || request.protocol;
     const host = request.headers['x-forwarded-host'] || request.get('host');
-    const trackingBaseUrl = `${protocol}://${host}`;
-    return this.campaignsService.resume(id, authUser, trackingBaseUrl);
+    return this.trackingLinks.resolveBaseUrl(`${protocol}://${host}`);
   }
 
   @Post(':id/resend-remaining')

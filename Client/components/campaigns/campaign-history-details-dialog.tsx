@@ -25,7 +25,6 @@ import {
   Clock,
   Eye,
   MousePointerClick,
-  EyeOff,
   Users,
   Download,
   AlertTriangle,
@@ -71,8 +70,8 @@ export function CampaignHistoryDetailsPanel({
       document.body.removeChild(link);
       window.URL.revokeObjectURL(url);
       toast.success('CSV downloaded successfully.');
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to download CSV file.');
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : 'Failed to download CSV file.');
     } finally {
       setIsDownloading(false);
     }
@@ -101,8 +100,8 @@ export function CampaignHistoryDetailsPanel({
         search: debouncedSearch.trim() || undefined,
       });
       setData(response);
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to load history details');
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : 'Failed to load history details');
     } finally {
       setIsLoading(false);
     }
@@ -140,14 +139,14 @@ export function CampaignHistoryDetailsPanel({
     if (item.clickedAt) {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-400 animate-fade-in">
-          <MousePointerClick className="h-3.5 w-3.5" /> Clicks
+          <MousePointerClick className="h-3.5 w-3.5" /> Clicked
         </span>
       );
     }
     if (item.openedAt) {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 px-2 py-1 text-xs font-medium text-blue-400 animate-fade-in">
-          <Eye className="h-3.5 w-3.5" /> Opens
+          <Eye className="h-3.5 w-3.5" /> Opened
         </span>
       );
     }
@@ -267,7 +266,7 @@ export function CampaignHistoryDetailsPanel({
             History Details - <span className="text-blue-400">{campaign?.name}</span>
           </SheetTitle>
           <SheetDescription className="sr-only">
-            Detailed information about the campaign's recipients, delivery, and interaction metrics.
+            Detailed information about the campaign&apos;s recipients, delivery, and interaction metrics.
           </SheetDescription>
         </SheetHeader>
 
@@ -497,9 +496,9 @@ export function CampaignHistoryDetailsPanel({
             }`}
           >
             <Eye className={`h-5 w-5 mb-2 ${filter === 'opened' ? 'text-blue-400' : 'text-zinc-500'}`} />
-            <span className="text-xs font-medium uppercase tracking-wider">Opens</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Opened</span>
             <span className={`text-2xl font-extrabold mt-1 ${filter === 'opened' ? 'text-blue-400' : 'text-zinc-100'}`}>
-              {campaign?.stats?.openCount ?? summary.opened}
+              {data?.summary.opened ?? campaign?.stats?.uniqueOpenCount ?? 0}
             </span>
           </button>
 
@@ -512,9 +511,9 @@ export function CampaignHistoryDetailsPanel({
             }`}
           >
             <MousePointerClick className={`h-5 w-5 mb-2 ${filter === 'clicked' ? 'text-blue-400' : 'text-zinc-500'}`} />
-            <span className="text-xs font-medium uppercase tracking-wider">Clicks</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Clicked</span>
             <span className={`text-2xl font-extrabold mt-1 ${filter === 'clicked' ? 'text-blue-400' : 'text-zinc-100'}`}>
-              {campaign?.stats?.clickCount ?? summary.clicked}
+              {data?.summary.clicked ?? campaign?.stats?.uniqueClickCount ?? 0}
             </span>
           </button>
         </div>
@@ -555,7 +554,7 @@ export function CampaignHistoryDetailsPanel({
             </Button>
           </div>
           <div className="text-xs text-zinc-400">
-            Showing contacts for status: <span className="font-semibold text-zinc-200">{filter === 'all' ? 'Recipients' : filter === 'sent' ? 'Sent' : filter === 'pending' ? 'Remaining' : filter === 'opened' ? 'Opens' : filter === 'clicked' ? 'Clicks' : filter === 'notOpened' ? 'Not Opened' : filter}</span>
+            Showing contacts for status: <span className="font-semibold text-zinc-200">{filter === 'all' ? 'Recipients' : filter === 'sent' ? 'Sent' : filter === 'pending' ? 'Remaining' : filter === 'opened' ? 'Opened' : filter === 'clicked' ? 'Clicked' : filter === 'notOpened' ? 'Not Opened' : filter}</span>
           </div>
         </div>
 

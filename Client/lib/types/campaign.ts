@@ -69,7 +69,9 @@ export interface Campaign {
     failedRecipients?: number;
     limitFailedRecipients?: number;
     openCount?: number;
+    uniqueOpenCount?: number;
     clickCount?: number;
+    uniqueClickCount?: number;
     whatsappSentCount?: number;
     whatsappDeliveredCount?: number;
     whatsappReadCount?: number;

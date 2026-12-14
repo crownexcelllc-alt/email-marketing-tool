@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
+import { TrackingModule } from '../tracking/tracking.module';
 import { EmailModule } from '../email/email.module';
 import { Contact, ContactSchema } from '../contacts/schemas/contact.schema';
 import { Segment, SegmentSchema } from '../segments/schemas/segment.schema';
@@ -24,6 +25,7 @@ import {
   imports: [
     AuthModule,
     EmailModule,
+    TrackingModule,
     WorkspacesModule,
     MongooseModule.forFeature([
       { name: Campaign.name, schema: CampaignSchema },

@@ -532,13 +532,13 @@ function CampaignCard({
               />
               <StatPill
                 icon={<BarChart2 className="h-3.5 w-3.5" />}
-                label="Opens"
-                value={stats.openCount ?? 0}
+                label="Opened"
+                value={stats.uniqueOpenCount ?? 0}
               />
               <StatPill
                 icon={<MousePointerClick className="h-3.5 w-3.5" />}
-                label="Clicks"
-                value={stats.clickCount ?? 0}
+                label="Clicked"
+                value={stats.uniqueClickCount ?? 0}
               />
             </div>
 

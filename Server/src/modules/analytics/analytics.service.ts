@@ -10,6 +10,7 @@ import { Campaign, CampaignDocument } from '../campaigns/schemas/campaign.schema
 import { EmailSendEventType } from '../email/constants/email.enums';
 import { SendEvent } from '../email/schemas/send-event.schema';
 import { SenderAccount } from '../sender-accounts/schemas/sender-account.schema';
+import { engagementTotals, recipientEngagement } from '../tracking/recipient-engagement';
 import { TrackingEvent } from '../tracking/schemas/tracking-event.schema';
 import { WhatsappWebhookEvent } from '../webhooks/schemas/whatsapp-webhook-event.schema';
 import { WorkspacesService } from '../workspaces/workspaces.service';
@@ -214,16 +215,27 @@ export class AnalyticsService {
                 ],
           );
 
-    const sendSuccess = sendEventAgg.eventBreakdown[EmailSendEventType.SEND_SUCCESS] ?? 0;
+    // Summary cards cover the whole campaign, independent of timeline filters.
+    const [engagement] = await this.trackingEventModel
+      .aggregate(
+        engagementTotals(
+          this.campaignRecipientModel.collection.name,
+          workspaceObjectId,
+          campaignObjectId,
+        ),
+      )
+      .exec();
+    const uniqueOpens = engagement?.uniqueOpenCount ?? 0;
+    const uniqueClicks = engagement?.uniqueClickCount ?? 0;
     const totalSent = campaign.stats?.sentRecipients ?? 0;
     const totalFailed = campaign.stats?.failedRecipients ?? 0;
     const totalRecipients = campaign.stats?.totalRecipients ?? 0;
-    const totalOpens = campaign.stats?.openCount ?? 0;
-    const totalClicks = campaign.stats?.clickCount ?? 0;
+    const totalOpens = engagement?.openCount ?? 0;
+    const totalClicks = engagement?.clickCount ?? 0;
 
     const deliveredCount =
       campaign.channel === CampaignChannel.WHATSAPP
-        ? campaign.stats?.whatsappDeliveredCount ?? 0
+        ? (campaign.stats?.whatsappDeliveredCount ?? 0)
         : totalSent;
     const bouncedCount = sendEventAgg.eventBreakdown[EmailSendEventType.SEND_FAILED_TEMPORARY] ?? 0;
     const pendingCount = Math.max(
@@ -231,8 +243,8 @@ export class AnalyticsService {
       0,
     );
 
-    const openRate = this.safeDivide(campaign.stats?.uniqueOpenCount ?? 0, sendSuccess);
-    const clickRate = this.safeDivide(campaign.stats?.uniqueClickCount ?? 0, sendSuccess);
+    const openRate = this.safeDivide(uniqueOpens, totalSent);
+    const clickRate = this.safeDivide(uniqueClicks, totalSent);
     const deliveryRate =
       campaign.channel === CampaignChannel.WHATSAPP
         ? this.safeDivide(webhookAgg.deliveredCount, Math.max(webhookAgg.sentCount, 1))
@@ -283,10 +295,10 @@ export class AnalyticsService {
           failed: campaign.stats?.failedRecipients ?? 0,
         },
         engagement: {
-          opens: campaign.stats?.openCount ?? 0,
-          uniqueOpens: campaign.stats?.uniqueOpenCount ?? 0,
-          clicks: campaign.stats?.clickCount ?? 0,
-          uniqueClicks: campaign.stats?.uniqueClickCount ?? 0,
+          opens: totalOpens,
+          uniqueOpens,
+          clicks: totalClicks,
+          uniqueClicks,
         },
         whatsapp: {
           sent: campaign.stats?.whatsappSentCount ?? 0,
@@ -343,7 +355,9 @@ export class AnalyticsService {
     campaign: CampaignDocument;
     sendEventMatch: Record<string, unknown>;
     trackingMatch: Record<string, unknown>;
-  }): Promise<Array<{ label: string; sent: number; delivered: number; opens: number; clicks: number }>> {
+  }): Promise<
+    Array<{ label: string; sent: number; delivered: number; opens: number; clicks: number }>
+  > {
     const isEmailCampaign = input.campaign.channel === CampaignChannel.EMAIL;
     const sentEventType = isEmailCampaign
       ? EmailSendEventType.SEND_SUCCESS
@@ -533,28 +547,16 @@ export class AnalyticsService {
       const trackingRows = await this.trackingEventModel
         .aggregate<{ senderAccountId: Types.ObjectId; opens: number; clicks: number }>([
           { $match: input.trackingMatch },
-          {
-            $lookup: {
-              from: this.campaignRecipientModel.collection.name,
-              localField: 'campaignRecipientId',
-              foreignField: '_id',
-              as: 'recipient',
-            },
-          },
-          { $unwind: '$recipient' },
+          ...recipientEngagement(
+            this.campaignRecipientModel.collection.name,
+            input.campaign.workspaceId,
+            [input.campaign._id],
+          ),
           {
             $group: {
               _id: '$recipient.senderAccountId',
-              opens: {
-                $sum: {
-                  $cond: [{ $eq: ['$eventType', 'open'] }, 1, 0],
-                },
-              },
-              clicks: {
-                $sum: {
-                  $cond: [{ $eq: ['$eventType', 'click'] }, 1, 0],
-                },
-              },
+              opens: { $sum: { $cond: ['$opens', 1, 0] } },
+              clicks: { $sum: { $cond: ['$clicks', 1, 0] } },
             },
           },
           {

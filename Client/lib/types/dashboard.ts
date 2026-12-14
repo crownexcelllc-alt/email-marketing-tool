@@ -26,6 +26,8 @@ export interface DashboardMetrics {
   emailSent: number;
   emailOpened: number;
   emailClicked: number;
+  uniqueOpeners: number | null;
+  uniqueClickers: number | null;
   emailFailed: number;
   whatsappSent: number;
   whatsappDeliveredOrRead: number;

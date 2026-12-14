@@ -52,13 +52,12 @@ function normalizeRate(value: number): number {
   return Number(value.toFixed(2));
 }
 
-function normalizeRatePercent(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-
-  const normalized = value <= 1 ? value * 100 : value;
-  return Number(normalized.toFixed(2));
+// The API sends percentages in stats and fractions in summary.rates.
+function readRate(stats: Record<string, unknown>, rates: Record<string, unknown> | null, key: string) {
+  const percent = getNumber(stats, [key]);
+  if (percent !== undefined) return normalizeRate(percent);
+  const fraction = getNumber(rates ?? {}, [key]);
+  return fraction === undefined ? undefined : normalizeRate(fraction * 100);
 }
 
 function computeRate(numerator: number, denominator: number): number {
@@ -85,10 +84,12 @@ function parseStats(record: Record<string, unknown>): CampaignStatMetrics {
     getNumber(deliveryRecord ?? {}, ['delivered']) ??
     0;
   const opens =
+    getNumber(engagementRecord ?? {}, ['uniqueOpens']) ??
     getNumber(record, ['opens', 'totalOpens']) ??
     getNumber(engagementRecord ?? {}, ['opens']) ??
     0;
   const clicks =
+    getNumber(engagementRecord ?? {}, ['uniqueClicks']) ??
     getNumber(record, ['clicks', 'totalClicks']) ??
     getNumber(engagementRecord ?? {}, ['clicks']) ??
     0;
@@ -101,13 +102,6 @@ function parseStats(record: Record<string, unknown>): CampaignStatMetrics {
     getNumber(recipientsRecord ?? {}, ['failed']) ??
     0;
 
-  const rawOpenRate =
-    getNumber(record, ['openRate']) ?? getNumber(ratesRecord ?? {}, ['openRate']);
-  const rawClickRate =
-    getNumber(record, ['clickRate']) ?? getNumber(ratesRecord ?? {}, ['clickRate']);
-  const rawDeliveryRate =
-    getNumber(record, ['deliveryRate']) ?? getNumber(ratesRecord ?? {}, ['deliveryRate']);
-
   return {
     sent,
     delivered,
@@ -115,18 +109,9 @@ function parseStats(record: Record<string, unknown>): CampaignStatMetrics {
     clicks,
     bounced,
     failed,
-    openRate:
-      rawOpenRate === undefined
-        ? computeRate(opens, delivered || sent)
-        : normalizeRatePercent(rawOpenRate),
-    clickRate:
-      rawClickRate === undefined
-        ? computeRate(clicks, delivered || sent)
-        : normalizeRatePercent(rawClickRate),
-    deliveryRate:
-      rawDeliveryRate === undefined
-        ? computeRate(delivered, sent)
-        : normalizeRatePercent(rawDeliveryRate),
+    openRate: readRate(record, ratesRecord, 'openRate') ?? computeRate(opens, delivered || sent),
+    clickRate: readRate(record, ratesRecord, 'clickRate') ?? computeRate(clicks, delivered || sent),
+    deliveryRate: readRate(record, ratesRecord, 'deliveryRate') ?? computeRate(delivered, sent),
   };
 }
 
@@ -209,7 +194,7 @@ function normalizeCampaignAnalytics(payload: unknown, fallbackCampaignId: string
   const campaign = getRecord(record.campaign) ?? record;
   const statsRecord = getRecord(record.stats) ?? record;
 
-  const stats = parseStats(statsRecord);
+  const stats = parseStats({ ...record, ...statsRecord });
   const timeline = parseTimeline(record.timeline);
   const senderPerformance = parseSenderPerformance(record.senderPerformance);
 

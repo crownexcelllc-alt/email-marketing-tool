@@ -3,7 +3,6 @@ import { ActivityLogLevel, ActivityLogSource } from '../audit/schemas/activity-l
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Transporter, createTransport } from 'nodemailer';
-import SMTPTransport from 'nodemailer/lib/smtp-transport';
 import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app.exception';
 import {
@@ -289,7 +288,7 @@ export class EmailService {
           campaignId: context.campaign._id.toString(),
           campaignRecipientId: context.recipient._id.toString(),
           contactId: context.contact._id.toString(),
-          trackingBaseUrl: process.env.TRACKING_BASE_URL || context.campaign.trackingBaseUrl,
+          trackingBaseUrl: context.campaign.trackingBaseUrl,
         });
         const trackingDiagnostics = {
           opensEnabled: context.campaign.trackOpens,

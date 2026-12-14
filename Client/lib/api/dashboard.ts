@@ -198,9 +198,10 @@ function computeCampaignSnapshot(campaigns: Campaign[]): CampaignStatsSnapshot {
       }
 
       if (campaign.channel === 'email') {
-        acc.emailSent += toSafeNumber(stats.sentRecipients);
-        acc.emailOpened += toSafeNumber(stats.openCount);
-        acc.emailClicked += toSafeNumber(stats.clickCount);
+        const sent = toSafeNumber(stats.sentRecipients);
+        acc.emailSent += sent;
+        acc.emailOpened += Math.min(sent, toSafeNumber(stats.uniqueOpenCount));
+        acc.emailClicked += Math.min(sent, toSafeNumber(stats.uniqueClickCount));
         acc.emailFailed += toSafeNumber(stats.failedRecipients);
       } else {
         acc.whatsappSent +=
@@ -272,13 +273,13 @@ function toDashboardQuickStats(snapshot: CampaignStatsSnapshot): DashboardQuickS
       id: 'email-open-rate',
       label: 'Email Open Rate',
       value: formatPercent(computeRate(emailOpened, emailSent)),
-      helper: `${emailOpened} opens from ${emailSent} sent`,
+      helper: `${emailOpened} emails opened out of ${emailSent} sent`,
     },
     {
       id: 'email-click-rate',
       label: 'Email Click Rate',
       value: formatPercent(computeRate(emailClicked, emailSent)),
-      helper: `${emailClicked} clicks from ${emailSent} sent`,
+      helper: `${emailClicked} emails clicked out of ${emailSent} sent`,
     },
     {
       id: 'delivery-health',
@@ -335,10 +336,14 @@ export async function getDashboardRecentActivity(): Promise<DashboardActivityIte
 }
 
 export async function getDashboardOverview(): Promise<DashboardOverview> {
-  const [contacts, campaigns, recentActivity] = await Promise.all([
+  const [contacts, campaigns, recentActivity, engagement] = await Promise.all([
     getContacts({ page: 1, limit: 1 }),
     fetchAllCampaigns(),
     getDashboardRecentActivity(),
+    apiRequest<{ openers: number; clickers: number }>({
+      method: 'GET',
+      url: '/campaigns/email-engagement',
+    }).catch(() => null),
   ]);
 
   const snapshot = computeCampaignSnapshot(campaigns);
@@ -359,6 +364,8 @@ export async function getDashboardOverview(): Promise<DashboardOverview> {
       emailSent: snapshot.emailSent,
       emailOpened: snapshot.emailOpened,
       emailClicked: snapshot.emailClicked,
+      uniqueOpeners: engagement?.openers ?? null,
+      uniqueClickers: engagement?.clickers ?? null,
       emailFailed: snapshot.emailFailed,
       whatsappSent: snapshot.whatsappSent,
       whatsappDeliveredOrRead: snapshot.whatsappDeliveredOrRead,

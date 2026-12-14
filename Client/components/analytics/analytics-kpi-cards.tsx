@@ -44,13 +44,13 @@ export function AnalyticsKpiCards({ stats }: AnalyticsKpiCardsProps) {
       <KpiCard
         title="Open Rate"
         value={`${stats.openRate.toFixed(2)}%`}
-        helper={`${formatNumber(stats.opens)} opens`}
+        helper={`${formatNumber(stats.opens)} recipients opened`}
         icon={<MailOpen className="h-4 w-4" />}
       />
       <KpiCard
         title="Click Rate"
         value={`${stats.clickRate.toFixed(2)}%`}
-        helper={`${formatNumber(stats.clicks)} clicks`}
+        helper={`${formatNumber(stats.clicks)} recipients clicked`}
         icon={<MousePointerClick className="h-4 w-4" />}
       />
       <KpiCard

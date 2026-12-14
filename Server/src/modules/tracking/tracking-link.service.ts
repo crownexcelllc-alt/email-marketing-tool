@@ -94,29 +94,25 @@ export class TrackingLinkService {
     };
   }
 
-  private buildAbsolutePath(pathname: string, overrideBaseUrl?: string | null): string {
-    let baseToUse = this.trackingBaseUrl;
-
-    if (overrideBaseUrl) {
-      try {
-        const parsedOverride = new URL(overrideBaseUrl);
-        const parsedConfig = new URL(this.trackingBaseUrl);
-
-        const isOverrideLocal = this.isLocalHostname(parsedOverride.hostname);
-        const isConfigLocal = this.isLocalHostname(parsedConfig.hostname);
-
-        // Prioritize a non-local/public base URL if available
-        if (isOverrideLocal && !isConfigLocal) {
-          baseToUse = this.trackingBaseUrl;
-        } else {
-          baseToUse = this.normalizeBaseUrl(overrideBaseUrl);
-        }
-      } catch {
-        baseToUse = this.normalizeBaseUrl(overrideBaseUrl);
-      }
+  resolveBaseUrl(campaignUrl?: string | null): string {
+    // A configured public URL includes any path added by the reverse proxy.
+    if (!campaignUrl || !this.isLocalHostname(new URL(this.trackingBaseUrl).hostname)) {
+      return this.trackingBaseUrl;
     }
 
-    const cleanBase = baseToUse.replace(/\/+$/, '');
+    try {
+      const url = new URL(campaignUrl);
+      if (url.protocol === 'https:' && !this.isLocalHostname(url.hostname)) {
+        return this.normalizeBaseUrl(campaignUrl);
+      }
+    } catch {
+      // An invalid legacy campaign URL should not prevent a send.
+    }
+    return this.trackingBaseUrl;
+  }
+
+  private buildAbsolutePath(pathname: string, overrideBaseUrl?: string | null): string {
+    const cleanBase = this.resolveBaseUrl(overrideBaseUrl);
     const cleanPrefix = this.resolveApiPrefixForBaseUrl(cleanBase);
     const cleanPath = pathname.startsWith('/') ? pathname : `/${pathname}`;
 
@@ -140,9 +136,11 @@ export class TrackingLinkService {
   }
 
   private warnIfDevelopmentTrackingPointsRemote(configuredBaseUrl?: string): void {
-    const nodeEnv = (this.configService.get<string>('app.nodeEnv', { infer: true }) ??
+    const nodeEnv = (
+      this.configService.get<string>('app.nodeEnv', { infer: true }) ??
       process.env.NODE_ENV ??
-      'development')
+      'development'
+    )
       .trim()
       .toLowerCase();
 

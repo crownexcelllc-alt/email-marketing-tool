@@ -33,7 +33,7 @@ import { CampaignRecipient } from './schemas/campaign-recipient.schema';
 import { CampaignListResponse, CampaignResponse } from './types/campaign.response';
 import { ContactListResponse, ContactResponse } from '../contacts/types/contact.response';
 import { ContactActivity } from '../tracking/schemas/contact-activity.schema';
-import { TrackingEventType } from '../tracking/constants/tracking.enums';
+import { recipientEngagement, engagementTotals } from '../tracking/recipient-engagement';
 import { ListCampaignRecipientDetailsDto } from './dto/list-campaign-recipient-details.dto';
 
 @Injectable()
@@ -175,6 +175,36 @@ export class CampaignsService {
     };
   }
 
+  async emailEngagement(authUser: AuthUser) {
+    const workspaceId = new Types.ObjectId(await this.resolveWorkspaceId(authUser));
+    const campaignIds = await this.campaignModel
+      .find({ workspaceId, channel: CampaignChannel.EMAIL })
+      .select('_id')
+      .lean()
+      .exec()
+      .then((rows) => rows.map((row) => row._id));
+
+    // A contact can open several campaigns. Count them once across the workspace.
+    const [counts] = await this.contactActivityModel
+      .aggregate<{ openers: number; clickers: number }>([
+        ...recipientEngagement(
+          this.campaignRecipientModel.collection.name,
+          workspaceId,
+          campaignIds,
+        ),
+        {
+          $group: {
+            _id: '$recipient.contactId',
+            opened: { $max: { $cond: ['$opens', 1, 0] } },
+            clicked: { $max: { $cond: ['$clicks', 1, 0] } },
+          },
+        },
+        { $group: { _id: null, openers: { $sum: '$opened' }, clickers: { $sum: '$clicked' } } },
+      ])
+      .exec();
+    return { openers: counts?.openers ?? 0, clickers: counts?.clickers ?? 0 };
+  }
+
   async findOne(id: string, authUser: AuthUser): Promise<CampaignResponse> {
     const campaign = await this.findOwnedCampaign(id, authUser);
     return this.toResponse(campaign);
@@ -250,34 +280,21 @@ export class CampaignsService {
     const limit = query.limit ?? 10;
     const workspaceId = campaign.workspaceId;
 
-    const [openedContactIds, clickedContactIds, totalOpens, totalClicks] = await Promise.all([
-      this.contactActivityModel
-        .distinct('contactId', {
-          campaignId: campaign._id,
-          eventType: TrackingEventType.OPEN,
-        })
-        .exec(),
-      this.contactActivityModel
-        .distinct('contactId', {
-          campaignId: campaign._id,
-          eventType: TrackingEventType.CLICK,
-        })
-        .exec(),
-      this.contactActivityModel
-        .countDocuments({
-          campaignId: campaign._id,
-          eventType: TrackingEventType.OPEN,
-        })
-        .exec(),
-      this.contactActivityModel
-        .countDocuments({
-          campaignId: campaign._id,
-          eventType: TrackingEventType.CLICK,
-        })
-        .exec(),
-    ]);
+    const engagement = await this.contactActivityModel
+      .aggregate<{
+        _id: Types.ObjectId;
+        opens: number;
+        clicks: number;
+      }>(
+        recipientEngagement(this.campaignRecipientModel.collection.name, workspaceId, [
+          campaign._id,
+        ]),
+      )
+      .exec();
+    const openedIds = engagement.filter((row) => row.opens > 0).map((row) => row._id);
+    const clickedIds = engagement.filter((row) => row.clicks > 0).map((row) => row._id);
 
-    const [sentCount, pendingCount, notOpenedCount] = await Promise.all([
+    const [sentCount, pendingCount] = await Promise.all([
       this.campaignRecipientModel
         .countDocuments({
           campaignId: campaign._id,
@@ -304,21 +321,14 @@ export class CampaignsService {
           ],
         })
         .exec(),
-      this.campaignRecipientModel
-        .countDocuments({
-          campaignId: campaign._id,
-          status: CampaignRecipientStatus.SENT,
-          contactId: { $nin: openedContactIds },
-        })
-        .exec(),
     ]);
 
     const summary = {
       sent: sentCount,
       pending: pendingCount,
-      opened: totalOpens,
-      clicked: totalClicks,
-      notOpened: notOpenedCount,
+      opened: openedIds.length,
+      clicked: clickedIds.length,
+      notOpened: Math.max(0, sentCount - openedIds.length),
     };
 
     const filterQuery: Record<string, any> = {
@@ -347,13 +357,13 @@ export class CampaignsService {
       ];
     } else if (tab === 'opened') {
       filterQuery.status = CampaignRecipientStatus.SENT;
-      filterQuery.contactId = { $in: openedContactIds };
+      filterQuery._id = { $in: openedIds };
     } else if (tab === 'clicked') {
       filterQuery.status = CampaignRecipientStatus.SENT;
-      filterQuery.contactId = { $in: clickedContactIds };
+      filterQuery._id = { $in: clickedIds };
     } else if (tab === 'notOpened') {
       filterQuery.status = CampaignRecipientStatus.SENT;
-      filterQuery.contactId = { $nin: openedContactIds };
+      filterQuery._id = { $nin: openedIds };
     }
 
     if (query.search?.trim()) {
@@ -372,21 +382,7 @@ export class CampaignsService {
         .lean()
         .exec();
 
-      const matchedContactIds = contacts.map((c) => c._id);
-
-      if (filterQuery.contactId) {
-        if (filterQuery.contactId.$in) {
-          const existingIn = new Set(filterQuery.contactId.$in.map((id: any) => id.toString()));
-          const intersected = matchedContactIds.filter((id) => existingIn.has(id.toString()));
-          filterQuery.contactId = { $in: intersected };
-        } else if (filterQuery.contactId.$nin) {
-          const existingNin = new Set(filterQuery.contactId.$nin.map((id: any) => id.toString()));
-          const filtered = matchedContactIds.filter((id) => !existingNin.has(id.toString()));
-          filterQuery.contactId = { $in: filtered };
-        }
-      } else {
-        filterQuery.contactId = { $in: matchedContactIds };
-      }
+      filterQuery.contactId = { $in: contacts.map((contact) => contact._id) };
     }
 
     const [recipients, total] = await Promise.all([
@@ -435,15 +431,10 @@ export class CampaignsService {
       }
     }
 
-    // Prepare contact IDs to fetch activities
-    const contactIdsOnPage: Types.ObjectId[] = [];
     const resolvedItems = recipients.map((recipient) => {
       let contactObj = recipient.contactId as any;
       if (!contactObj && recipient.address) {
         contactObj = resolvedContactsMap.get(recipient.address.toLowerCase());
-      }
-      if (contactObj && contactObj._id) {
-        contactIdsOnPage.push(contactObj._id);
       }
       return {
         recipient,
@@ -454,23 +445,24 @@ export class CampaignsService {
     const activities = await this.contactActivityModel
       .find({
         campaignId: campaign._id,
-        contactId: { $in: contactIdsOnPage },
+        campaignRecipientId: { $in: recipients.map((recipient) => recipient._id) },
       })
       .lean()
       .exec();
 
     const activityMap = new Map<string, Record<string, Date>>();
     for (const act of activities) {
-      const cId = act.contactId.toString();
-      if (!activityMap.has(cId)) {
-        activityMap.set(cId, {});
+      const id = act.campaignRecipientId.toString();
+      const times = activityMap.get(id) ?? {};
+      if (!times[act.eventType] || times[act.eventType] > act.occurredAt) {
+        times[act.eventType] = act.occurredAt;
       }
-      activityMap.get(cId)![act.eventType] = act.occurredAt;
+      activityMap.set(id, times);
     }
 
     const items = resolvedItems.map(({ recipient, contactObj }) => {
       const cId = contactObj?._id?.toString() || '';
-      const act = activityMap.get(cId) || {};
+      const act = activityMap.get(recipient._id.toString()) || {};
 
       let name = '';
       if (contactObj) {
@@ -1540,10 +1532,7 @@ export class CampaignsService {
       failedRecipients,
       skippedRecipients,
       limitFailedRecipients,
-      openCount,
-      uniqueOpenCount,
-      clickCount,
-      uniqueClickCount,
+      [engagement],
     ] = await Promise.all([
       this.campaignRecipientModel.countDocuments({
         campaignId: campaign._id,
@@ -1562,28 +1551,15 @@ export class CampaignsService {
         status: CampaignRecipientStatus.FAILED,
         failureReason: { $regex: DAILY_LIMIT_FAILURE_PATTERN },
       }),
-      this.contactActivityModel.countDocuments({
-        campaignId: campaign._id,
-        eventType: TrackingEventType.OPEN,
-      }),
       this.contactActivityModel
-        .distinct('contactId', {
-          campaignId: campaign._id,
-          eventType: TrackingEventType.OPEN,
-        })
-        .exec()
-        .then((res) => res.length),
-      this.contactActivityModel.countDocuments({
-        campaignId: campaign._id,
-        eventType: TrackingEventType.CLICK,
-      }),
-      this.contactActivityModel
-        .distinct('contactId', {
-          campaignId: campaign._id,
-          eventType: TrackingEventType.CLICK,
-        })
-        .exec()
-        .then((res) => res.length),
+        .aggregate(
+          engagementTotals(
+            this.campaignRecipientModel.collection.name,
+            campaign.workspaceId,
+            campaign._id,
+          ),
+        )
+        .exec(),
     ]);
 
     const totalRecipients = campaign.stats?.totalRecipients || campaign.contactIds.length || 0;
@@ -1628,10 +1604,10 @@ export class CampaignsService {
         sentRecipients,
         failedRecipients,
         limitFailedRecipients,
-        openCount,
-        uniqueOpenCount,
-        clickCount,
-        uniqueClickCount,
+        openCount: engagement?.openCount ?? 0,
+        uniqueOpenCount: engagement?.uniqueOpenCount ?? 0,
+        clickCount: engagement?.clickCount ?? 0,
+        uniqueClickCount: engagement?.uniqueClickCount ?? 0,
         whatsappSentCount: campaign.stats?.whatsappSentCount ?? 0,
         whatsappDeliveredCount: campaign.stats?.whatsappDeliveredCount ?? 0,
         whatsappReadCount: campaign.stats?.whatsappReadCount ?? 0,

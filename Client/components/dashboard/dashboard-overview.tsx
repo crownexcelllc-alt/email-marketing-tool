@@ -203,9 +203,21 @@ export function DashboardOverview() {
             <div className="grid grid-cols-2 gap-3">
               <MiniTile label="Contacts" value={formatNumber(t.totalContacts)} bar={C.sky} />
               <MiniTile label="Campaigns" value={formatNumber(t.totalCampaigns)} bar={C.violet} />
-              <MiniTile label="Opened" value={formatNumber(m.emailOpened)} bar={C.emerald} />
-              <MiniTile label="Clicked" value={formatNumber(m.emailClicked)} bar={C.amber} />
+              <MiniTile
+                label={m.uniqueOpeners === null ? 'Emails opened' : 'Unique openers'}
+                value={formatNumber(m.uniqueOpeners ?? m.emailOpened)}
+                bar={C.emerald}
+              />
+              <MiniTile
+                label={m.uniqueClickers === null ? 'Emails clicked' : 'Unique clickers'}
+                value={formatNumber(m.uniqueClickers ?? m.emailClicked)}
+                bar={C.amber}
+              />
             </div>
+            <p className="text-xs text-gray-500">
+              {m.uniqueOpeners !== null && 'Each contact counts once across campaigns. '}
+              Email apps can block or preload images, so open counts are estimates.
+            </p>
           </div>
 
           <div className="lg:col-span-2">
@@ -241,7 +253,7 @@ export function DashboardOverview() {
             value={`${openRate.toFixed(1)}%`}
             pct={openRate}
             color={C.emerald}
-            sub={`${formatNumber(m.emailOpened)} opens`}
+            sub={`${formatNumber(m.emailOpened)} of ${formatNumber(m.emailSent)} emails opened`}
           />
           <BarCard
             icon={MousePointerClick}
@@ -249,7 +261,7 @@ export function DashboardOverview() {
             value={`${clickRate.toFixed(1)}%`}
             pct={clickRate}
             color={C.violet}
-            sub={`${formatNumber(m.emailClicked)} clicks`}
+            sub={`${formatNumber(m.emailClicked)} of ${formatNumber(m.emailSent)} emails clicked`}
           />
         </div>
 
