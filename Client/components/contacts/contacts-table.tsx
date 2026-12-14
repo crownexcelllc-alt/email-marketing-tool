@@ -75,17 +75,20 @@ function LoadingRows({ columnCount }: { columnCount: number }) {
   );
 }
 
+// Older CSV imports kept headers such as "First Name" in customFields.
+function importedText(contact: Contact, key: string): string {
+  const value = contact.customFields?.[key];
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 function getDisplayName(contact: Contact): string {
-  if (contact.fullName && contact.fullName.trim().length > 0) {
-    return contact.fullName;
-  }
+  const first = contact.firstName?.trim() || importedText(contact, 'First Name');
+  const last = contact.lastName?.trim() || importedText(contact, 'Last Name');
+  return contact.fullName?.trim() || [first, last].filter(Boolean).join(' ') || 'Unnamed Contact';
+}
 
-  const fromParts = [contact.firstName, contact.lastName].filter(Boolean).join(' ').trim();
-  if (fromParts.length > 0) {
-    return fromParts;
-  }
-
-  return 'Unnamed Contact';
+function ContactText({ value }: { value?: string }) {
+  return <span className="block max-w-60 truncate" title={value}>{value || '-'}</span>;
 }
 
 export function ContactsTable({
@@ -105,7 +108,7 @@ export function ContactsTable({
   const tableColumnCount = visibleColumns.length + 2;
 
   return (
-    <Table>
+    <Table className="whitespace-nowrap [&_td]:py-2">
       <TableHeader>
         <TableRow>
           <TableHead className="w-10">
@@ -117,9 +120,11 @@ export function ContactsTable({
             />
           </TableHead>
           {visibleColumns.map((column) => (
-            <TableHead key={column.id}>{column.label}</TableHead>
+            <TableHead key={column.id}>
+              <ContactText value={column.label} />
+            </TableHead>
           ))}
-          <TableHead className="text-right">Actions</TableHead>
+          <TableHead className="sticky right-0 border-l bg-white text-center">Actions</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -154,7 +159,7 @@ export function ContactsTable({
                     : undefined;
                   return (
                     <TableCell key={column.id} className="text-zinc-300">
-                      {formatCellValue(customValue)}
+                      <ContactText value={formatCellValue(customValue)} />
                     </TableCell>
                   );
                 }
@@ -162,26 +167,26 @@ export function ContactsTable({
                 switch (column.id) {
                   case 'name':
                     return (
-                      <TableCell key={column.id}>
-                        <p className="font-medium text-zinc-100">{getDisplayName(contact)}</p>
+                      <TableCell key={column.id} className="font-medium">
+                        <ContactText value={getDisplayName(contact)} />
                       </TableCell>
                     );
                   case 'email':
                     return (
                       <TableCell key={column.id} className="text-zinc-300">
-                        {contact.email ?? '-'}
+                        <ContactText value={contact.email} />
                       </TableCell>
                     );
                   case 'phone':
                     return (
                       <TableCell key={column.id} className="text-zinc-300">
-                        {contact.phone ?? '-'}
+                        <ContactText value={contact.phone} />
                       </TableCell>
                     );
                   case 'company':
                     return (
                       <TableCell key={column.id} className="text-zinc-300">
-                        {contact.company ?? '-'}
+                        <ContactText value={contact.company || importedText(contact, 'Company Name')} />
                       </TableCell>
                     );
                   case 'status':
@@ -192,25 +197,25 @@ export function ContactsTable({
                     );
                   case 'category':
                     return (
-                      <TableCell key={column.id}>
-                        <span className="text-xs text-zinc-300">{contact.category ?? '-'}</span>
+                      <TableCell key={column.id} className="text-xs text-zinc-300">
+                        <ContactText value={contact.category} />
                       </TableCell>
                     );
                   case 'labels':
                     return (
                       <TableCell key={column.id}>
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex items-center gap-1" title={contact.labels.join(', ')}>
                           {contact.labels.length === 0 ? (
                             <span className="text-xs text-zinc-500">No labels</span>
                           ) : (
-                            contact.labels.slice(0, 3).map((label) => (
-                              <span
-                                key={label}
-                                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-300"
-                              >
-                                {label}
+                            <>
+                              <span className="max-w-44 truncate rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-300">
+                                {contact.labels[0]}
                               </span>
-                            ))
+                              {contact.labels.length > 1 && (
+                                <span className="text-xs">+{contact.labels.length - 1}</span>
+                              )}
+                            </>
                           )}
                         </div>
                       </TableCell>
@@ -223,27 +228,30 @@ export function ContactsTable({
                     );
                 }
               })}
-              <TableCell>
-                <div className="flex justify-end gap-2">
+              <TableCell className="sticky right-0 border-l bg-white px-2">
+                <div className="flex justify-center gap-1">
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
-                    className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                    size="icon"
+                    title="Edit contact"
+                    aria-label={`Edit ${contact.email || getDisplayName(contact)}`}
+                    className="size-8"
                     onClick={() => onEdit(contact)}
                   >
-                    <Edit3 className="mr-1 h-3.5 w-3.5" />
-                    Edit
+                    <Edit3 className="size-4" />
                   </Button>
                   <Button
                     type="button"
-                    variant="destructive"
-                    size="sm"
+                    variant="outline"
+                    size="icon"
+                    title={deletingId === contact.id ? 'Deleting...' : 'Delete contact'}
+                    aria-label={`Delete ${contact.email || getDisplayName(contact)}`}
+                    className="size-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                     onClick={() => onDelete(contact)}
                     disabled={deletingId === contact.id}
                   >
-                    <Trash2 className="mr-1 h-3.5 w-3.5" />
-                    {deletingId === contact.id ? 'Deleting...' : 'Delete'}
+                    <Trash2 className="size-4" />
                   </Button>
                 </div>
               </TableCell>

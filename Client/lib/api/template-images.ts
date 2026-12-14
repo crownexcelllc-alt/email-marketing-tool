@@ -63,15 +63,16 @@ function toAbsolutePublicUrl(url: string): string {
     return normalized;
   }
 
-  if (/^https?:\/\//i.test(normalized)) {
-    return normalized;
+  const api = new URL(env.apiUrl);
+  const image = new URL(normalized, api.origin);
+
+  // The proxy can strip the public API prefix before the upload service sees it.
+  // Keep CDN URLs and paths that already include the prefix intact.
+  if (image.host === api.host && image.pathname.startsWith("/uploads/template-images/")) {
+    return env.apiUrl + image.pathname + image.search + image.hash;
   }
 
-  const apiOrigin = new URL(env.apiUrl).origin;
-  return new URL(
-    normalized.startsWith("/") ? normalized : `/${normalized}`,
-    apiOrigin,
-  ).toString();
+  return image.toString();
 }
 
 function normalizeFolder(input: unknown): TemplateImageFolder {
