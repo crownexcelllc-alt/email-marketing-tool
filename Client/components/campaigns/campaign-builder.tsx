@@ -23,6 +23,7 @@ import { getSegments } from '@/lib/api/segments';
 import { getSenderAccounts } from '@/lib/api/sender-accounts';
 import { getTemplates } from '@/lib/api/templates';
 import { HttpClientError } from '@/lib/api/errors';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import type { Campaign, CampaignBuilderValues } from '@/lib/types/campaign';
 import type { Contact, ContactsPagination } from '@/lib/types/contact';
 import type { Segment } from '@/lib/types/segment';
@@ -252,6 +253,14 @@ function isDraftEmpty(values: CampaignBuilderFormValues): boolean {
 }
 
 export function CampaignBuilder() {
+  const user = useAuthStore((state) => state.user);
+  if (!user?.id || !user.workspaceId) return null;
+
+  const draftKey = `campaign_builder_draft:${user.workspaceId}:${user.id}`;
+  return <WorkspaceCampaignBuilder key={draftKey} draftKey={draftKey} />;
+}
+
+function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   const router = useRouter();
   const [view, setView] = useState<'list' | 'builder'>('list');
   const [currentStep, setCurrentStep] = useState(0);
@@ -359,7 +368,7 @@ export function CampaignBuilder() {
       const timezone = getBrowserTimezone();
       form.setValue('timezone', timezone, { shouldDirty: false });
 
-      const saved = localStorage.getItem('campaign_builder_draft');
+      const saved = localStorage.getItem(draftKey);
       if (saved) {
         try {
           const parsed = JSON.parse(saved) as CampaignDraft;
@@ -375,7 +384,7 @@ export function CampaignBuilder() {
       }
       setIsReadyToSave(true);
     }
-  }, [form]);
+  }, [form, draftKey]);
 
   // Auto-save effect: only while the builder is open. An empty form never
   // overwrites the stored draft — that's cleared explicitly (launch / discard).
@@ -389,14 +398,14 @@ export function CampaignBuilder() {
       activeCampaignId,
       updatedAt: new Date().toISOString(),
     };
-    localStorage.setItem('campaign_builder_draft', JSON.stringify(draft));
-  }, [formValues, currentStep, activeCampaignId, isReadyToSave, view]);
+    localStorage.setItem(draftKey, JSON.stringify(draft));
+  }, [formValues, currentStep, activeCampaignId, isReadyToSave, view, draftKey]);
 
   /** Back to the campaigns list, refreshing the "Unsaved draft" row from storage. */
   const showCampaignList = () => {
     let saved: CampaignDraft | null = null;
     try {
-      const raw = localStorage.getItem('campaign_builder_draft');
+      const raw = localStorage.getItem(draftKey);
       const parsed = raw ? (JSON.parse(raw) as CampaignDraft) : null;
       if (parsed?.values && !isDraftEmpty(parsed.values)) saved = parsed;
     } catch {
@@ -439,7 +448,7 @@ export function CampaignBuilder() {
   };
 
   const handleDiscardDraft = () => {
-    localStorage.removeItem('campaign_builder_draft');
+    localStorage.removeItem(draftKey);
     setPendingDraft(null);
     toast.info('Draft discarded.');
   };
@@ -710,7 +719,7 @@ export function CampaignBuilder() {
       }
 
       setLastLaunchedCampaignId(campaign.id);
-      localStorage.removeItem('campaign_builder_draft');
+      localStorage.removeItem(draftKey);
       setPendingDraft(null);
       toast.success(`Campaign "${campaign.name}" launched.`);
       await loadRecentCampaigns();

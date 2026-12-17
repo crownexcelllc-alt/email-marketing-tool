@@ -4,6 +4,11 @@ import { Model, Types } from 'mongoose';
 import { EventQueryFiltersDto } from '../../common/dto/event-query-filters.dto';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AuthUser } from '../../common/types/auth-user.type';
+import {
+  campaignEventFilter,
+  resolveCampaignScope,
+  CampaignScope,
+} from '../campaigns/campaign-access';
 import { CampaignChannel } from '../campaigns/constants/campaign.enums';
 import { CampaignRecipient } from '../campaigns/schemas/campaign-recipient.schema';
 import { Campaign, CampaignDocument } from '../campaigns/schemas/campaign.schema';
@@ -38,12 +43,9 @@ export class AnalyticsService {
     filters: EventQueryFiltersDto,
     authUser: AuthUser,
   ): Promise<Record<string, unknown>> {
-    const workspaceId = await this.resolveWorkspaceId(authUser);
-    const workspaceObjectId = this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID');
-    const campaign = await this.findOwnedCampaignByIdentifier(
-      campaignIdentifier,
-      workspaceObjectId,
-    );
+    const scope = await resolveCampaignScope(this.workspacesService, authUser);
+    const workspaceObjectId = scope.workspaceId;
+    const campaign = await this.findOwnedCampaignByIdentifier(campaignIdentifier, scope);
     const campaignObjectId = this.toObjectId(campaign.id, 'INVALID_CAMPAIGN_ID');
 
     const sendEventMatch = this.buildSendEventMatch({
@@ -610,7 +612,7 @@ export class AnalyticsService {
 
   private async findOwnedCampaignByIdentifier(
     campaignIdentifier: string,
-    workspaceObjectId: Types.ObjectId,
+    scope: CampaignScope,
   ): Promise<CampaignDocument> {
     const normalizedIdentifier = campaignIdentifier.trim();
     if (!normalizedIdentifier) {
@@ -625,7 +627,7 @@ export class AnalyticsService {
       const byId = await this.campaignModel
         .findOne({
           _id: new Types.ObjectId(normalizedIdentifier),
-          workspaceId: workspaceObjectId,
+          ...scope,
         })
         .exec();
 
@@ -637,7 +639,7 @@ export class AnalyticsService {
     const exactName = new RegExp(`^${this.escapeRegex(normalizedIdentifier)}$`, 'i');
     const byName = await this.campaignModel
       .find({
-        workspaceId: workspaceObjectId,
+        ...scope,
         name: exactName,
       })
       .sort({ updatedAt: -1, createdAt: -1 })
@@ -668,8 +670,8 @@ export class AnalyticsService {
     filters: EventQueryFiltersDto,
     authUser: AuthUser,
   ): Promise<Record<string, unknown>> {
-    const workspaceId = await this.resolveWorkspaceId(authUser);
-    const workspaceObjectId = this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID');
+    const scope = await resolveCampaignScope(this.workspacesService, authUser);
+    const workspaceObjectId = scope.workspaceId;
     const senderObjectId = this.toObjectId(senderId, 'INVALID_SENDER_ID');
 
     const sender = await this.senderAccountModel
@@ -689,6 +691,14 @@ export class AnalyticsService {
       filters,
       forceSender: true,
     });
+
+    if (scope.createdBy) {
+      match.campaignId = await campaignEventFilter(
+        this.campaignModel,
+        scope,
+        match.campaignId as Types.ObjectId | undefined,
+      );
+    }
 
     const [senderSummary] = await this.sendEventModel
       .aggregate<{
@@ -1148,27 +1158,6 @@ export class AnalyticsService {
     }
 
     return max;
-  }
-
-  private async resolveWorkspaceId(authUser: AuthUser): Promise<string> {
-    if (!authUser.workspaceId) {
-      throw new AppException(
-        HttpStatus.BAD_REQUEST,
-        'WORKSPACE_CONTEXT_REQUIRED',
-        'workspaceId is required in the authenticated context',
-      );
-    }
-
-    if (!Types.ObjectId.isValid(authUser.workspaceId)) {
-      throw new AppException(HttpStatus.BAD_REQUEST, 'INVALID_WORKSPACE_ID', 'Invalid workspaceId');
-    }
-
-    const workspace = await this.workspacesService.findById(authUser.workspaceId);
-    if (!workspace) {
-      throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
-    }
-
-    return authUser.workspaceId;
   }
 
   private escapeRegex(value: string): string {

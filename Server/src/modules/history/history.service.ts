@@ -3,7 +3,9 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AuthUser } from '../../common/types/auth-user.type';
+import { campaignEventFilter, resolveCampaignScope } from '../campaigns/campaign-access';
 import { CampaignChannel } from '../campaigns/constants/campaign.enums';
+import { Campaign } from '../campaigns/schemas/campaign.schema';
 import { CampaignRecipient } from '../campaigns/schemas/campaign-recipient.schema';
 import { Contact } from '../contacts/schemas/contact.schema';
 import { SendEvent } from '../email/schemas/send-event.schema';
@@ -16,7 +18,7 @@ import { ListHistoryDto } from './dto/list-history.dto';
 import { HistoryEventResponse, HistoryListResponse } from './types/history.response';
 
 interface NormalizedHistoryFilters {
-  campaignId: Types.ObjectId | null;
+  campaignId: Awaited<ReturnType<typeof campaignEventFilter>>;
   contactId: Types.ObjectId | null;
   senderId: Types.ObjectId | null;
   channel: CampaignChannel | null;
@@ -29,6 +31,8 @@ interface NormalizedHistoryFilters {
 @Injectable()
 export class HistoryService {
   constructor(
+    @InjectModel(Campaign.name)
+    private readonly campaignModel: Model<Campaign>,
     @InjectModel(SendEvent.name)
     private readonly sendEventModel: Model<SendEvent>,
     @InjectModel(TrackingEvent.name)
@@ -45,14 +49,19 @@ export class HistoryService {
   ) {}
 
   async listHistory(query: ListHistoryDto, authUser: AuthUser): Promise<HistoryListResponse> {
-    const workspaceId = await this.resolveWorkspaceId(authUser);
-    const workspaceObjectId = this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID');
+    const scope = await resolveCampaignScope(this.workspacesService, authUser);
+    const workspaceObjectId = scope.workspaceId;
     const normalized = this.normalizeFilters(query, undefined, [
       HistoryEventSource.SEND_EVENT,
       HistoryEventSource.TRACKING_EVENT,
       HistoryEventSource.WHATSAPP_WEBHOOK,
     ]);
 
+    normalized.campaignId = await campaignEventFilter(
+      this.campaignModel,
+      scope,
+      normalized.campaignId as Types.ObjectId | undefined,
+    );
     return this.queryHistory({
       workspaceId: workspaceObjectId,
       filters: normalized,
@@ -66,8 +75,8 @@ export class HistoryService {
     query: ListHistoryDto,
     authUser: AuthUser,
   ): Promise<HistoryListResponse> {
-    const workspaceId = await this.resolveWorkspaceId(authUser);
-    const workspaceObjectId = this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID');
+    const scope = await resolveCampaignScope(this.workspacesService, authUser);
+    const workspaceObjectId = scope.workspaceId;
     const contactObjectId = this.toObjectId(contactId, 'INVALID_CONTACT_ID');
 
     const contact = await this.contactModel
@@ -89,6 +98,11 @@ export class HistoryService {
       HistoryEventSource.WHATSAPP_WEBHOOK,
     ]);
 
+    normalized.campaignId = await campaignEventFilter(
+      this.campaignModel,
+      scope,
+      normalized.campaignId as Types.ObjectId | undefined,
+    );
     return this.queryHistory({
       workspaceId: workspaceObjectId,
       filters: normalized,
@@ -420,7 +434,7 @@ export class HistoryService {
     return {
       campaignId: query.campaignId
         ? this.toObjectId(query.campaignId, 'INVALID_CAMPAIGN_ID')
-        : null,
+        : undefined,
       contactId: forcedContactId
         ? this.toObjectId(forcedContactId, 'INVALID_CONTACT_ID')
         : query.contactId
@@ -514,26 +528,5 @@ export class HistoryService {
     }
 
     return new Types.ObjectId(id);
-  }
-
-  private async resolveWorkspaceId(authUser: AuthUser): Promise<string> {
-    if (!authUser.workspaceId) {
-      throw new AppException(
-        HttpStatus.BAD_REQUEST,
-        'WORKSPACE_CONTEXT_REQUIRED',
-        'workspaceId is required in the authenticated context',
-      );
-    }
-
-    if (!Types.ObjectId.isValid(authUser.workspaceId)) {
-      throw new AppException(HttpStatus.BAD_REQUEST, 'INVALID_WORKSPACE_ID', 'Invalid workspaceId');
-    }
-
-    const workspace = await this.workspacesService.findById(authUser.workspaceId);
-    if (!workspace) {
-      throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
-    }
-
-    return authUser.workspaceId;
   }
 }

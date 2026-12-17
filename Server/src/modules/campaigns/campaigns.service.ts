@@ -15,6 +15,7 @@ import { SenderAccount } from '../sender-accounts/schemas/sender-account.schema'
 import { TemplateChannelType } from '../templates/constants/template.enums';
 import { Template } from '../templates/schemas/template.schema';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import { resolveCampaignScope } from './campaign-access';
 import { CampaignDistributionService } from './campaign-distribution.service';
 import {
   CAMPAIGN_STOP_REASON_MANUAL,
@@ -59,7 +60,11 @@ export class CampaignsService {
   ) {}
 
   async create(dto: CreateCampaignDto, authUser: AuthUser): Promise<CampaignResponse> {
-    const workspaceId = await this.resolveWorkspaceId(authUser);
+    const { workspaceId: workspaceObjectId } = await resolveCampaignScope(
+      this.workspacesService,
+      authUser,
+    );
+    const workspaceId = workspaceObjectId.toString();
     this.assertDelayRange(dto.randomDelayMinSeconds, dto.randomDelayMaxSeconds);
 
     const senderAccountIds = this.uniqueObjectIds(dto.senderAccountIds);
@@ -73,7 +78,8 @@ export class CampaignsService {
     await this.validateContactsOwnership(workspaceId, contactIds);
 
     const created = await this.campaignModel.create({
-      workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+      workspaceId: workspaceObjectId,
+      createdBy: this.toObjectId(authUser.sub, 'INVALID_USER_ID'),
       name: dto.name.trim(),
       channel: dto.channel,
       senderAccountIds,
@@ -127,13 +133,11 @@ export class CampaignsService {
   }
 
   async findAll(query: ListCampaignsDto, authUser: AuthUser): Promise<CampaignListResponse> {
-    const workspaceId = await this.resolveWorkspaceId(authUser);
+    const scope = await resolveCampaignScope(this.workspacesService, authUser);
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
-    const filter: Record<string, unknown> = {
-      workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
-    };
+    const filter: Record<string, unknown> = { ...scope };
 
     if (query.channel) {
       filter.channel = query.channel;
@@ -176,9 +180,9 @@ export class CampaignsService {
   }
 
   async emailEngagement(authUser: AuthUser) {
-    const workspaceId = new Types.ObjectId(await this.resolveWorkspaceId(authUser));
+    const scope = await resolveCampaignScope(this.workspacesService, authUser);
     const campaignIds = await this.campaignModel
-      .find({ workspaceId, channel: CampaignChannel.EMAIL })
+      .find({ ...scope, channel: CampaignChannel.EMAIL })
       .select('_id')
       .lean()
       .exec()
@@ -189,7 +193,7 @@ export class CampaignsService {
       .aggregate<{ openers: number; clickers: number }>([
         ...recipientEngagement(
           this.campaignRecipientModel.collection.name,
-          workspaceId,
+          scope.workspaceId,
           campaignIds,
         ),
         {
@@ -786,7 +790,6 @@ export class CampaignsService {
 
   async duplicate(id: string, authUser: AuthUser): Promise<CampaignResponse> {
     const original = await this.findOwnedCampaign(id, authUser);
-    const workspaceId = original.workspaceId;
 
     const cleanName = original.name.replace(/ - Copy( \d+)?$/, '').trim();
     const escapedCleanName = cleanName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
@@ -794,7 +797,8 @@ export class CampaignsService {
 
     const highestCopy = await this.campaignModel
       .findOne({
-        workspaceId,
+        workspaceId: original.workspaceId,
+        createdBy: new Types.ObjectId(authUser.sub),
         name: nameRegex,
       })
       .sort({ copyNumber: -1 })
@@ -807,6 +811,7 @@ export class CampaignsService {
 
     const duplicated = await this.campaignModel.create({
       workspaceId: original.workspaceId,
+      createdBy: this.toObjectId(authUser.sub, 'INVALID_USER_ID'),
       name: `${cleanName}${nameSuffix}`,
       channel: original.channel,
       senderAccountIds: original.senderAccountIds,
@@ -1326,12 +1331,9 @@ export class CampaignsService {
   }
 
   private async findOwnedCampaign(id: string, authUser: AuthUser): Promise<CampaignDocument> {
-    const workspaceId = await this.resolveWorkspaceId(authUser);
+    const scope = await resolveCampaignScope(this.workspacesService, authUser);
     const campaign = await this.campaignModel
-      .findOne({
-        _id: this.toObjectId(id, 'INVALID_CAMPAIGN_ID'),
-        workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
-      })
+      .findOne({ ...scope, _id: this.toObjectId(id, 'INVALID_CAMPAIGN_ID') })
       .populate('templateId')
       .exec();
 
@@ -1669,27 +1671,6 @@ export class CampaignsService {
         'randomDelayMaxSeconds must be greater than or equal to randomDelayMinSeconds',
       );
     }
-  }
-
-  private async resolveWorkspaceId(authUser: AuthUser): Promise<string> {
-    if (!authUser.workspaceId) {
-      throw new AppException(
-        HttpStatus.BAD_REQUEST,
-        'WORKSPACE_CONTEXT_REQUIRED',
-        'workspaceId is required in the authenticated context',
-      );
-    }
-
-    if (!Types.ObjectId.isValid(authUser.workspaceId)) {
-      throw new AppException(HttpStatus.BAD_REQUEST, 'INVALID_WORKSPACE_ID', 'Invalid workspaceId');
-    }
-
-    const workspace = await this.workspacesService.findById(authUser.workspaceId);
-    if (!workspace) {
-      throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
-    }
-
-    return authUser.workspaceId;
   }
 
   private uniqueObjectIds(ids: string[]): Types.ObjectId[] {

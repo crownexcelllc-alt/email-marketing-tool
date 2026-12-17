@@ -4,6 +4,7 @@ import {
   CampaignRecipient,
   CampaignRecipientSchema,
 } from '../campaigns/schemas/campaign-recipient.schema';
+import { Campaign, CampaignSchema } from '../campaigns/schemas/campaign.schema';
 import { Contact, ContactSchema } from '../contacts/schemas/contact.schema';
 import { SendEvent, SendEventSchema } from '../email/schemas/send-event.schema';
 import { AuthModule } from '../auth/auth.module';
@@ -25,6 +26,7 @@ import { HistoryService } from './history.service';
     AuthModule,
     WorkspacesModule,
     MongooseModule.forFeature([
+      { name: Campaign.name, schema: CampaignSchema },
       { name: SendEvent.name, schema: SendEventSchema },
       { name: TrackingEvent.name, schema: TrackingEventSchema },
       { name: ContactActivity.name, schema: ContactActivitySchema },
