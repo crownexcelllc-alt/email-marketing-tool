@@ -453,12 +453,12 @@ export default function EditTemplatePage() {
                         }}
                         headerActions={(
                           <div className="flex items-center gap-3">
-                            {renderSaveStatus('light')}
+                            {renderSaveStatus('dark')}
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] font-medium text-zinc-500">Name:</span>
+                              <span className="text-[11px] font-medium text-white/70">Name:</span>
                               <input
                                 type="text"
-                                className="h-8 w-44 rounded-md border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 placeholder-zinc-400 outline-none focus:border-zinc-500 focus:ring-1 focus:ring-zinc-500"
+                                className="h-8 w-44 rounded-md border border-[#1d718d] bg-[#0f5b76]/50 px-2.5 text-xs text-white placeholder-white/40 outline-none focus:border-[#2bb1dc] focus:bg-[#0f5b76]/80 focus:ring-1 focus:ring-[#2bb1dc]"
                                 placeholder="Template Name"
                                 {...form.register('name')}
                                 onKeyDown={(e) => e.stopPropagation()}
@@ -467,14 +467,18 @@ export default function EditTemplatePage() {
                             <Button
                               type="button"
                               variant="outline"
-                              className="h-8 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-100"
+                              className="h-8 border-[#1d718d] bg-[#0f5b76] px-3 text-xs font-semibold text-white hover:bg-[#0c6784] hover:text-white"
                               onClick={handleBackClick}
                               disabled={isSubmitting}
                             >
-                              <ArrowLeft className="mr-1 h-4 w-4" />
+                              <ArrowLeft className="mr-1 h-3.5 w-3.5" />
                               Back
                             </Button>
-                            <Button type="submit" className="h-8" disabled={isSubmitting}>
+                            <Button
+                              type="submit"
+                              className="h-8 bg-white px-3 text-xs font-semibold text-[#0a4f68] hover:bg-slate-100"
+                              disabled={isSubmitting}
+                            >
                               {isSubmitting ? 'Saving...' : 'Save Changes'}
                             </Button>
                           </div>

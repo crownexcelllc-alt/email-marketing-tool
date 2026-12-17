@@ -707,18 +707,23 @@ export default function NewTemplatePage() {
                     }}
                     headerActions={(
                       <div className="flex items-center gap-2">
-                        {renderSaveStatus('light')}
+                        {renderSaveStatus('dark')}
                         <Button
                           type="button"
                           variant="outline"
-                          className="h-8 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-100"
+                          className="h-8 border-[#1d718d] bg-[#0f5b76] px-3 text-xs font-semibold text-white hover:bg-[#0c6784] hover:text-white"
                           onClick={handleHtmlBack}
                           disabled={isSubmitting}
                         >
-                          <ArrowLeft className="mr-1 h-4 w-4" />
+                          <ArrowLeft className="mr-1 h-3.5 w-3.5" />
                           Back
                         </Button>
-                        <Button type="button" className="h-8" onClick={() => void openHtmlNameStep()} disabled={isSubmitting}>
+                        <Button
+                          type="button"
+                          className="h-8 bg-white px-3 text-xs font-semibold text-[#0a4f68] hover:bg-slate-100"
+                          onClick={() => void openHtmlNameStep()}
+                          disabled={isSubmitting}
+                        >
                           {isSubmitting ? 'Saving...' : 'Save'}
                         </Button>
                       </div>

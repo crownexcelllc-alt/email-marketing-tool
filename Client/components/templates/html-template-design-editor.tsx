@@ -1,6 +1,6 @@
 'use client';
 
-import { Eye, ImagePlus, Monitor, Redo2, Smartphone, Undo2 } from 'lucide-react';
+import { Code2, Eye, ImagePlus, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import 'grapesjs/dist/css/grapes.min.css';
 import { TemplateImagePickerDialog } from '@/components/templates/template-image-picker-dialog';
@@ -23,7 +23,6 @@ interface HtmlTemplateDesignEditorProps {
   onUserEdit?: () => void;
   headerActions?: ReactNode;
   onSwitchToCode?: () => void;
-  onTogglePreview?: () => void;
   fullHeight?: boolean;
 }
 
@@ -286,63 +285,101 @@ function blockSection(cellStyle: string, inner: string): string {
 interface HtmlBlockDefinition {
   id: string;
   label: string;
-  category: string;
   media: string;
   content: string;
 }
 
-function blockIcon(inner: string): string {
-  return `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
-}
+// Block icons match the general (layout) drag & drop editor, so both editors
+// look identical. They are the SVG media shipped with the MJML blocks.
+const BLOCK_ICONS = {
+  oneColumn: `<svg viewBox="0 0 24 24">
+      <path fill="currentColor" d="M2 20h20V4H2v16Zm-1 0V4a1 1 0 0 1 1-1h20a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1Z"/>
+    </svg>`,
+  twoColumns: `<svg viewBox="0 0 23 24">
+      <path fill="currentColor" d="M2 20h8V4H2v16Zm-1 0V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1ZM13 20h8V4h-8v16Zm-1 0V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1Z"/>
+    </svg>`,
+  threeColumns: `<svg viewBox="0 0 23 24">
+      <path fill="currentColor" d="M2 20h4V4H2v16Zm-1 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1ZM17 20h4V4h-4v16Zm-1 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1ZM9.5 20h4V4h-4v16Zm-1 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1Z"/>
+    </svg>`,
+  text: `<svg viewBox="0 0 24 24">
+      <path fill="currentColor" d="M18.5,4L19.66,8.35L18.7,8.61C18.25,7.74 17.79,6.87 17.26,6.43C16.73,6 16.11,6 15.5,6H13V16.5C13,17 13,17.5 13.33,17.75C13.67,18 14.33,18 15,18V19H9V18C9.67,18 10.33,18 10.67,17.75C11,17.5 11,17 11,16.5V6H8.5C7.89,6 7.27,6 6.74,6.43C6.21,6.87 5.75,7.74 5.3,8.61L4.34,8.35L5.5,4H18.5Z" />
+    </svg>`,
+  button: `<svg viewBox="0 0 24 24">
+        <path fill="currentColor" d="M20 20.5C20 21.3 19.3 22 18.5 22H13C12.6 22 12.3 21.9 12 21.6L8 17.4L8.7 16.6C8.9 16.4 9.2 16.3 9.5 16.3H9.7L12 18V9C12 8.4 12.4 8 13 8S14 8.4 14 9V13.5L15.2 13.6L19.1 15.8C19.6 16 20 16.6 20 17.1V20.5M20 2H4C2.9 2 2 2.9 2 4V12C2 13.1 2.9 14 4 14H8V12H4V4H20V12H18V14H20C21.1 14 22 13.1 22 12V4C22 2.9 21.1 2 20 2Z" />
+    </svg>`,
+  image: `<svg viewBox="0 0 24 24">
+      <path fill="currentColor" d="M21,3H3C2,3 1,4 1,5V19A2,2 0 0,0 3,21H21C22,21 23,20 23,19V5C23,4 22,3 21,3M5,17L8.5,12.5L11,15.5L14.5,11L19,17H5Z" />
+    </svg>`,
+  divider: `<svg viewBox="0 0 24 24">
+        <path fill="currentColor" d="M21 18H2V20H21V18M19 10V14H4V10H19M20 8H3C2.45 8 2 8.45 2 9V15C2 15.55 2.45 16 3 16H20C20.55 16 21 15.55 21 15V9C21 8.45 20.55 8 20 8M21 4H2V6H21V4Z" />
+    </svg>`,
+  spacer: `<svg viewBox="0 0 24 24">
+        <path fill="currentColor" d="M8,18H11V15H2V13H22V15H13V18H16L12,22L8,18M12,2L8,6H11V9H2V11H22V9H13V6H16L12,2Z" />
+    </svg>`,
+  hero: `<svg viewBox="0 0 24 24">
+        <path fill="currentColor" d="M20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20M4,6V18H20V6H4M6,9H18V11H6V9M6,13H16V15H6V13Z" />
+    </svg>`,
+};
 
 const HTML_BLOCKS: HtmlBlockDefinition[] = [
   {
-    id: 'email-heading',
-    label: 'Heading',
-    category: 'content',
-    media: blockIcon('<path d="M5 5v14" /><path d="M15 5v14" /><path d="M5 12h10" />'),
-    content: blockSection(
-      'padding:24px 24px 8px;',
-      `<p style="margin:0;${CONTENT_FONT}font-size:26px;line-height:1.3;font-weight:700;color:#111827;">Your heading goes here</p>`,
-    ),
+    id: 'email-column',
+    label: '1 Column',
+    media: BLOCK_ICONS.oneColumn,
+    content: blockSection('padding:16px 24px;vertical-align:top;', '&nbsp;'),
+  },
+  {
+    id: 'email-columns-2',
+    label: '2 Columns',
+    media: BLOCK_ICONS.twoColumns,
+    content: '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr><td width="50%" style="padding:16px;vertical-align:top;">&nbsp;</td><td width="50%" style="padding:16px;vertical-align:top;">&nbsp;</td></tr></tbody></table>',
+  },
+  {
+    id: 'email-columns-3',
+    label: '3 Columns',
+    media: BLOCK_ICONS.threeColumns,
+    content: '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr><td width="33.33%" style="padding:16px;vertical-align:top;">&nbsp;</td><td width="33.33%" style="padding:16px;vertical-align:top;">&nbsp;</td><td width="33.33%" style="padding:16px;vertical-align:top;">&nbsp;</td></tr></tbody></table>',
   },
   {
     id: 'email-text',
     label: 'Text',
-    category: 'content',
-    media: blockIcon('<path d="M4 6h16" /><path d="M4 11h16" /><path d="M4 16h10" />'),
+    media: BLOCK_ICONS.text,
     content: blockSection(
       'padding:8px 24px;',
       `<p style="margin:0;${CONTENT_FONT}font-size:15px;line-height:1.6;color:#374151;">Write your message here. Click to edit this text.</p>`,
     ),
   },
   {
-    id: 'email-image',
-    label: 'Image',
-    category: 'content',
-    media: blockIcon(
-      '<rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.4" /><path d="M4.5 18l4.5-4.5 3.5 3.5 3-3 4 4" />',
-    ),
+    id: 'email-heading',
+    label: 'Heading',
+    media: BLOCK_ICONS.text,
     content: blockSection(
-      'padding:16px 24px;',
-      `<img src="${PLACEHOLDER_IMAGE_SRC}" alt="" style="display:block;width:100%;max-width:552px;height:auto;border:0;margin:0 auto;" />`,
+      'padding:24px 24px 8px;',
+      `<p style="margin:0;${CONTENT_FONT}font-size:26px;line-height:1.3;font-weight:700;color:#111827;">Your heading goes here</p>`,
     ),
   },
   {
     id: 'email-button',
     label: 'Button',
-    category: 'content',
-    media: blockIcon('<rect x="3" y="8" width="18" height="8" rx="2" /><path d="M8 12h8" />'),
+    media: BLOCK_ICONS.button,
     content: blockSection(
       'padding:16px 24px;text-align:center;',
       `<a href="https://example.com" target="_blank" style="display:inline-block;padding:12px 28px;background-color:#0b6886;border-radius:6px;${CONTENT_FONT}font-size:15px;font-weight:700;text-decoration:none;"><span style="${CONTENT_FONT}font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">Click here</span></a>`,
     ),
   },
   {
+    id: 'email-image',
+    label: 'Image',
+    media: BLOCK_ICONS.image,
+    content: blockSection(
+      'padding:16px 24px;',
+      `<img src="${PLACEHOLDER_IMAGE_SRC}" alt="" style="display:block;width:100%;max-width:552px;height:auto;border:0;margin:0 auto;" />`,
+    ),
+  },
+  {
     id: 'email-divider',
     label: 'Divider',
-    category: 'content',
-    media: blockIcon('<path d="M4 12h16" /><path d="M4 7h16" opacity="0.35" /><path d="M4 17h16" opacity="0.35" />'),
+    media: BLOCK_ICONS.divider,
     content: blockSection(
       'padding:12px 24px;',
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;"><tbody><tr><td style="border-top:1px solid #d1d5db;height:1px;font-size:1px;line-height:1px;">&nbsp;</td></tr></tbody></table>',
@@ -351,43 +388,18 @@ const HTML_BLOCKS: HtmlBlockDefinition[] = [
   {
     id: 'email-spacer',
     label: 'Spacer',
-    category: 'content',
-    media: blockIcon('<path d="M12 4v16" /><path d="M8 8l4-4 4 4" /><path d="M8 16l4 4 4-4" />'),
-    content:
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;"><tbody><tr><td style="height:32px;font-size:32px;line-height:32px;">&nbsp;</td></tr></tbody></table>',
+    media: BLOCK_ICONS.spacer,
+    content: '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;"><tbody><tr><td style="height:32px;font-size:32px;line-height:32px;">&nbsp;</td></tr></tbody></table>',
   },
   {
-    id: 'email-column',
-    label: '1 Column',
-    category: 'layout',
-    media: blockIcon('<rect x="4" y="4" width="16" height="16" rx="2" />'),
-    content: blockSection('padding:16px 24px;vertical-align:top;', '&nbsp;'),
-  },
-  {
-    id: 'email-columns-2',
-    label: '2 Columns',
-    category: 'layout',
-    media: blockIcon(
-      '<rect x="3" y="4" width="8" height="16" rx="2" /><rect x="13" y="4" width="8" height="16" rx="2" />',
+    id: 'email-hero',
+    label: 'Hero',
+    media: BLOCK_ICONS.hero,
+    content: blockSection(
+      'padding:0;',
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;"><tbody><tr><td style="padding:24px 24px 0;"><img src="${PLACEHOLDER_IMAGE_SRC}" alt="" style="display:block;width:100%;height:auto;border:0;" /></td></tr><tr><td style="padding:16px 24px 8px;"><p style="margin:0;${CONTENT_FONT}font-size:26px;line-height:1.3;font-weight:700;color:#111827;">Your headline goes here</p></td></tr><tr><td style="padding:0 24px 16px;"><p style="margin:0;${CONTENT_FONT}font-size:15px;line-height:1.6;color:#374151;">Tell your story here. Click to edit this text.</p></td></tr><tr><td style="padding:0 24px 24px;text-align:center;"><a href="https://example.com" target="_blank" style="display:inline-block;padding:12px 28px;background-color:#0b6886;border-radius:6px;${CONTENT_FONT}font-size:15px;font-weight:700;text-decoration:none;"><span style="${CONTENT_FONT}font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">Click here</span></a></td></tr></tbody></table>`,
     ),
-    content:
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr><td width="50%" style="padding:16px;vertical-align:top;">&nbsp;</td><td width="50%" style="padding:16px;vertical-align:top;">&nbsp;</td></tr></tbody></table>',
   },
-  {
-    id: 'email-columns-3',
-    label: '3 Columns',
-    category: 'layout',
-    media: blockIcon(
-      '<rect x="2" y="4" width="5.5" height="16" rx="1.5" /><rect x="9.25" y="4" width="5.5" height="16" rx="1.5" /><rect x="16.5" y="4" width="5.5" height="16" rx="1.5" />',
-    ),
-    content:
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr><td width="33.33%" style="padding:16px;vertical-align:top;">&nbsp;</td><td width="33.33%" style="padding:16px;vertical-align:top;">&nbsp;</td><td width="33.33%" style="padding:16px;vertical-align:top;">&nbsp;</td></tr></tbody></table>',
-  },
-];
-
-const BLOCK_CATEGORIES = [
-  { id: 'content', label: 'Content', open: true, order: '1' },
-  { id: 'layout', label: 'Layout', open: true, order: '2' },
 ];
 
 const STYLE_SECTORS = [
@@ -517,17 +529,37 @@ function registerBlocks(editor: GrapesEditor): void {
   }
 
   HTML_BLOCKS.forEach((block) => {
-    const category = BLOCK_CATEGORIES.find((entry) => entry.id === block.category);
     blockManager.add?.(block.id, {
       label: block.label,
       media: block.media,
       content: block.content,
-      category: category
-        ? { id: category.id, label: category.label, open: category.open, order: category.order }
-        : block.category,
       select: true,
     });
   });
+}
+
+function buildPreviewSrcDoc(source: string | null | undefined): string {
+  const content = (source ?? '').trim();
+  const injection =
+    '<base target="_blank"><script>document.addEventListener("click",function(event){const anchor=event.target.closest&&event.target.closest("a");if(anchor&&anchor.href){window.open(anchor.href,"_blank");event.preventDefault();}},true);</script>';
+
+  if (!content) {
+    return `<!doctype html><html><head>${injection}</head><body></body></html>`;
+  }
+
+  if (/<html[\s>]/i.test(content)) {
+    if (/<head[\s>]/i.test(content)) {
+      return content.replace(/<head([^>]*)>/i, `<head$1>${injection}`);
+    }
+    return content.replace(/<html([^>]*)>/i, `<html$1><head>${injection}</head>`);
+  }
+
+  const bodyMatch = content.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  if (bodyMatch) {
+    return `<!doctype html><html><head>${injection}</head><body>${bodyMatch[1]}</body></html>`;
+  }
+
+  return `<!doctype html><html><head>${injection}</head><body>${content}</body></html>`;
 }
 
 export function HtmlTemplateDesignEditor({
@@ -536,7 +568,6 @@ export function HtmlTemplateDesignEditor({
   onUserEdit,
   headerActions,
   onSwitchToCode,
-  onTogglePreview,
   fullHeight = false,
 }: HtmlTemplateDesignEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -554,7 +585,7 @@ export function HtmlTemplateDesignEditor({
   const [activeRightPanel, setActiveRightPanel] = useState<'styles' | 'traits' | 'layers'>(
     'styles',
   );
-  const [device, setDevice] = useState<'Desktop' | 'Mobile'>('Desktop');
+  const [previewMode, setPreviewMode] = useState(false);
   const [isImagePickerOpen, setIsImagePickerOpen] = useState(false);
 
   onChangeRef.current = onChange;
@@ -777,9 +808,8 @@ export function HtmlTemplateDesignEditor({
     editorRef.current?.UndoManager?.redo();
   };
 
-  const handleDeviceChange = (nextDevice: 'Desktop' | 'Mobile') => {
-    setDevice(nextDevice);
-    editorRef.current?.setDevice?.(nextDevice);
+  const runPreviewToggle = () => {
+    setPreviewMode((prev) => !prev);
   };
 
   const openImagePicker = () => {
@@ -840,201 +870,215 @@ export function HtmlTemplateDesignEditor({
     setSelectedComponent(null);
   };
 
+  const previewDocument = useMemo(() => buildPreviewSrcDoc(value), [value]);
+
   const renderImagePanel = () => (
-    <div className="space-y-2 rounded-md border border-zinc-300 bg-white p-3">
-      <div className="text-xs font-semibold text-zinc-800">Image</div>
+    <div className="space-y-3 rounded-md border border-slate-300 bg-white p-3">
+      <div className="text-sm font-semibold text-[#0b6886]">Image</div>
       {selectedImageSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={selectedImageSrc}
           alt=""
-          className="h-24 w-full rounded border border-zinc-200 bg-zinc-50 object-contain"
+          className="h-24 w-full rounded border border-slate-200 bg-slate-50 object-contain"
         />
       ) : null}
       <Button type="button" size="sm" className="h-8 w-full" onClick={openImagePicker}>
         <ImagePlus className="h-3.5 w-3.5" />
         Change image
       </Button>
-      <p className="text-[11px] leading-relaxed text-zinc-500">
+      <p className="text-xs leading-relaxed text-slate-600">
         Pick a picture from the Image Manager. Double-clicking an image in the design opens it too.
       </p>
-    </div>
-  );
-
-  const editorPane = (
-    <div
-      className={cn(
-        'grid min-h-0 flex-1 gap-0 overflow-hidden border-t border-zinc-300 bg-zinc-50',
-        fullHeight
-          ? 'grid-cols-[168px_minmax(0,1fr)_300px]'
-          : 'grid-cols-[150px_minmax(0,1fr)_260px]',
-      )}
-    >
-      <aside className="flex min-h-0 flex-col overflow-hidden border-r border-zinc-300 bg-zinc-50">
-        <div className="border-b border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-800">
-          Blocks
-        </div>
-        <p className="border-b border-zinc-200 px-3 py-2 text-[11px] leading-relaxed text-zinc-500">
-          Drag a block into the design.
-        </p>
-        <div id={targets.blocks} className="editor-pane-scroll min-h-0 flex-1 overflow-y-auto p-2" />
-      </aside>
-
-      <main className="relative min-h-0 min-w-0 overflow-hidden bg-[#e7ebee]">
-        <div ref={containerRef} className="h-full w-full" />
-      </main>
-
-      <aside className="flex min-h-0 flex-col overflow-hidden border-l border-zinc-300 bg-zinc-50">
-        <div className="flex border-b border-zinc-300 bg-white">
-          {[
-            { key: 'styles', label: 'Styles' },
-            { key: 'traits', label: 'Settings' },
-            { key: 'layers', label: 'Layers' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              className={cn(
-                'flex-1 border-r border-zinc-300 px-2 py-2 text-xs font-semibold last:border-r-0',
-                activeRightPanel === tab.key
-                  ? 'bg-zinc-900 text-white'
-                  : 'bg-white text-zinc-600 hover:bg-zinc-100',
-              )}
-              onClick={() => setActiveRightPanel(tab.key as 'styles' | 'traits' | 'layers')}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        <div className="editor-pane-scroll min-h-0 flex-1 overflow-y-auto p-2">
-          <div className={cn(activeRightPanel === 'styles' ? 'block' : 'hidden')} id={targets.styles} />
-
-          <div className={cn('space-y-2', activeRightPanel === 'traits' ? 'block' : 'hidden')}>
-            {!selectedComponent ? (
-              <div className="rounded-md border border-zinc-300 bg-white p-3 text-xs leading-relaxed text-zinc-600">
-                Click any element in the design to see its settings. Double-click text to edit the
-                wording.
-              </div>
-            ) : null}
-
-            {isImageSelected ? renderImagePanel() : null}
-
-            {selectedComponent && !isImageSelected ? (
-              <div className="rounded-md border border-zinc-300 bg-white p-3 text-xs leading-relaxed text-zinc-600">
-                {selectedType === 'text' || selectedType === 'textnode'
-                  ? 'Double-click the text in the design to change the wording. Use the Styles tab to change the font, size and colour.'
-                  : 'Change the link, spacing or colours of this element with the fields below and the Styles tab.'}
-              </div>
-            ) : null}
-
-            <div id={targets.traits} />
-          </div>
-
-          <div className={cn(activeRightPanel === 'layers' ? 'block' : 'hidden')} id={targets.layers} />
-        </div>
-      </aside>
     </div>
   );
 
   return (
     <div
       className={cn(
-        'html-design-shell flex w-full flex-col overflow-hidden bg-white text-black',
+        'html-design-shell flex w-full flex-col overflow-hidden bg-slate-100',
         fullHeight
           ? 'h-full min-h-0 flex-1 rounded-none border-0'
-          : 'h-[620px] min-h-[520px] rounded-md border border-zinc-300',
+          : 'h-[620px] min-h-[520px] rounded-md border border-slate-300',
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-300 bg-white px-2 py-1.5">
-        <div className="text-xs font-semibold text-zinc-800">Drag &amp; Drop Editor</div>
-        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
-          {headerActions}
+      <div className="mjml-shell__topbar flex items-center justify-between gap-3 border-b border-[#0c5f79] bg-[#064a63] px-4 py-2 text-white">
+        <div className="text-sm font-semibold">Drag&amp;Drop Editor</div>
+        <div className="flex items-center gap-2">
+          {previewMode ? null : (
+            <>
+              {headerActions ? (
+                <div className="mr-2 flex items-center gap-2">{headerActions}</div>
+              ) : null}
+              <button
+                type="button"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#1d718d] bg-[#0f5b76] hover:bg-[#0c6784]"
+                onClick={handleUndo}
+                title="Undo"
+              >
+                <Undo2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#1d718d] bg-[#0f5b76] hover:bg-[#0c6784]"
+                onClick={handleRedo}
+                title="Redo"
+              >
+                <Redo2 className="h-4 w-4" />
+              </button>
+              {selectedComponent ? (
+                <button
+                  type="button"
+                  title="Delete selected element"
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-[#1d718d] bg-[#0f5b76] px-3 text-xs font-semibold text-white hover:bg-[#0c6784]"
+                  onClick={handleRemoveSelected}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-[#1d718d] bg-[#0f5b76] px-3 text-xs font-semibold text-white hover:bg-[#0c6784]"
+                onClick={openImagePicker}
+              >
+                <ImagePlus className="h-3.5 w-3.5" />
+                {isImageSelected ? 'Change image' : 'Insert image'}
+              </button>
+              {onSwitchToCode ? (
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-[#1d718d] bg-[#0f5b76] px-3 text-xs font-semibold text-white hover:bg-[#0c6784]"
+                  onClick={onSwitchToCode}
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  Code
+                </button>
+              ) : null}
+            </>
+          )}
           <button
             type="button"
-            title="Undo"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
-            onClick={handleUndo}
+            className={cn(
+              'inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-semibold',
+              previewMode
+                ? 'border-[#99d9f0] bg-[#cfeef9] text-[#0a4f68]'
+                : 'border-[#1d718d] bg-[#0f5b76] text-white hover:bg-[#0c6784]',
+            )}
+            onClick={runPreviewToggle}
           >
-            <Undo2 className="h-4 w-4" />
+            <Eye className="h-3.5 w-3.5" />
+            {previewMode ? 'Back to editor' : 'Preview'}
           </button>
-          <button
-            type="button"
-            title="Redo"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
-            onClick={handleRedo}
-          >
-            <Redo2 className="h-4 w-4" />
-          </button>
-          <div className="inline-flex overflow-hidden rounded-md border border-zinc-300">
-            <button
-              type="button"
-              className={cn(
-                'inline-flex h-8 items-center gap-1 px-2.5 text-xs font-semibold',
-                device === 'Desktop'
-                  ? 'bg-black text-white'
-                  : 'bg-white text-zinc-700 hover:bg-zinc-100',
-              )}
-              onClick={() => handleDeviceChange('Desktop')}
-            >
-              <Monitor className="h-3.5 w-3.5" />
-              Desktop
-            </button>
-            <button
-              type="button"
-              className={cn(
-                'inline-flex h-8 items-center gap-1 border-l border-zinc-300 px-2.5 text-xs font-semibold',
-                device === 'Mobile'
-                  ? 'bg-black text-white'
-                  : 'bg-white text-zinc-700 hover:bg-zinc-100',
-              )}
-              onClick={() => handleDeviceChange('Mobile')}
-            >
-              <Smartphone className="h-3.5 w-3.5" />
-              Mobile
-            </button>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-8 border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100"
-            onClick={openImagePicker}
-          >
-            <ImagePlus className="h-3.5 w-3.5" />
-            {isImageSelected ? 'Change Image' : 'Insert Image'}
-          </Button>
-          {selectedComponent ? (
-            <button
-              type="button"
-              title="Delete selected element"
-              className="inline-flex h-8 items-center rounded-md border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-              onClick={handleRemoveSelected}
-            >
-              Delete
-            </button>
-          ) : null}
-          {onSwitchToCode ? (
-            <button
-              type="button"
-              className="inline-flex h-8 items-center rounded-md border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
-              onClick={onSwitchToCode}
-            >
-              Code
-            </button>
-          ) : null}
-          {onTogglePreview ? (
-            <button
-              type="button"
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
-              onClick={onTogglePreview}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              Preview
-            </button>
-          ) : null}
         </div>
       </div>
 
-      {editorPane}
+      {previewMode ? (
+        <main className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#dfe3e7] p-4">
+          <div className="grid h-full min-h-0 gap-3 lg:grid-cols-[1.4fr_0.7fr]">
+            <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white">
+              <div className="border-b px-4 py-3 text-sm font-semibold text-slate-700">
+                Desktop preview
+              </div>
+              <iframe
+                className="h-full w-full border-0"
+                srcDoc={previewDocument}
+                title="Desktop preview"
+                sandbox=""
+              />
+            </div>
+            <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white">
+              <div className="border-b px-4 py-3 text-sm font-semibold text-slate-700">
+                Mobile preview
+              </div>
+              <div className="flex h-full min-h-0 items-center justify-center bg-slate-100 p-3">
+                <iframe
+                  className="h-full w-full max-w-[375px] border border-slate-200"
+                  srcDoc={previewDocument}
+                  title="Mobile preview"
+                  sandbox=""
+                />
+              </div>
+            </div>
+          </div>
+        </main>
+      ) : null}
+
+      <div
+        className={cn(
+          'grid h-full min-h-0 flex-1 grid-cols-[108px_minmax(0,1fr)_320px] overflow-hidden',
+          previewMode && 'hidden',
+        )}
+      >
+        <aside className="flex h-full min-h-0 flex-col overflow-hidden border-r border-slate-300 bg-[#eef3f6] p-2">
+          <div className="rounded-md border border-[#cdd7df] bg-white p-2 text-center text-xs font-semibold text-[#1f4f68]">
+            Blocks
+          </div>
+          <div
+            id={targets.blocks}
+            className="editor-pane-scroll mt-2 min-h-0 flex-1 overflow-y-auto"
+          />
+        </aside>
+
+        <main className="relative min-h-0 min-w-0 overflow-hidden bg-[#dfe3e7]">
+          <div ref={containerRef} className="h-full w-full" />
+        </main>
+
+        <aside className="flex h-full min-h-0 flex-col overflow-hidden border-l border-slate-300 bg-[#f3f6f8]">
+          <div className="flex border-b border-slate-300">
+            {[
+              { key: 'styles', label: 'Styles' },
+              { key: 'traits', label: 'Settings' },
+              { key: 'layers', label: 'Layers' },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                className={cn(
+                  'flex-1 border-r border-slate-300 px-3 py-2 text-xs font-semibold last:border-r-0',
+                  activeRightPanel === tab.key
+                    ? 'bg-white text-[#0b6886]'
+                    : 'bg-[#ecf1f5] text-slate-600 hover:bg-white',
+                )}
+                onClick={() => setActiveRightPanel(tab.key as 'styles' | 'traits' | 'layers')}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div className="editor-pane-scroll min-h-0 flex-1 overflow-y-auto p-2">
+            <div
+              className={cn(activeRightPanel === 'styles' ? 'block' : 'hidden')}
+              id={targets.styles}
+            />
+
+            <div className={cn('space-y-3', activeRightPanel === 'traits' ? 'block' : 'hidden')}>
+              {!selectedComponent ? (
+                <div className="rounded-md border border-slate-300 bg-white p-3 text-xs leading-relaxed text-slate-600">
+                  Select an element to see its settings.
+                </div>
+              ) : null}
+
+              {isImageSelected ? renderImagePanel() : null}
+
+              {selectedComponent && !isImageSelected ? (
+                <div className="rounded-md border border-slate-300 bg-white p-3 text-xs leading-relaxed text-slate-600">
+                  {selectedType === 'text' || selectedType === 'textnode'
+                    ? 'Double-click the text in the design to change the wording. Use the Styles tab to change the font, size and colour.'
+                    : 'Change the link, spacing or colours of this element with the fields below and the Styles tab.'}
+                </div>
+              ) : null}
+
+              <div id={targets.traits} />
+            </div>
+
+            <div
+              className={cn(activeRightPanel === 'layers' ? 'block' : 'hidden')}
+              id={targets.layers}
+            />
+          </div>
+        </aside>
+      </div>
 
       <TemplateImagePickerDialog
         open={isImagePickerOpen}
@@ -1048,10 +1092,6 @@ export function HtmlTemplateDesignEditor({
       />
 
       <style jsx global>{`
-        .html-design-shell .editor-pane-scroll {
-          scrollbar-width: thin;
-        }
-
         .html-design-shell .gjs-editor,
         .html-design-shell .gjs-editor-cont,
         .html-design-shell .gjs-frame-wrapper {
@@ -1059,12 +1099,24 @@ export function HtmlTemplateDesignEditor({
           height: 100% !important;
         }
 
-        .html-design-shell .gjs-editor-cont,
-        .html-design-shell .gjs-cv-canvas {
+        .html-design-shell .gjs-highlighter {
+          pointer-events: none !important;
+        }
+
+        .html-design-shell .gjs-badge {
+          pointer-events: none !important;
+        }
+
+        .html-design-shell .gjs-placeholder {
+          pointer-events: none !important;
+        }
+
+        .html-design-shell .gjs-editor-cont {
           background: transparent !important;
         }
 
         .html-design-shell .gjs-cv-canvas {
+          background: transparent !important;
           width: 100% !important;
           height: 100% !important;
           top: 0 !important;
@@ -1072,11 +1124,27 @@ export function HtmlTemplateDesignEditor({
           right: 0 !important;
         }
 
-        .html-design-shell .gjs-frame-wrapper,
-        .html-design-shell .gjs-frame {
+        .html-design-shell .gjs-frame-wrapper {
           width: 100% !important;
           max-width: 100% !important;
           background: transparent !important;
+        }
+
+        .html-design-shell .gjs-frame {
+          width: 100% !important;
+          height: 100% !important;
+          background: transparent !important;
+        }
+
+        .html-design-shell .editor-pane-scroll {
+          scrollbar-width: none;
+          -ms-overflow-style: none;
+        }
+
+        .html-design-shell .editor-pane-scroll::-webkit-scrollbar {
+          width: 0;
+          height: 0;
+          display: none;
         }
 
         .html-design-shell .gjs-pn-panels,
@@ -1088,78 +1156,77 @@ export function HtmlTemplateDesignEditor({
           display: none !important;
         }
 
-        .html-design-shell .gjs-block-category {
-          margin-bottom: 6px !important;
-        }
-
-        .html-design-shell .gjs-block-category .gjs-title {
-          background: transparent !important;
-          border: none !important;
-          color: #52525b !important;
-          font-size: 10px !important;
-          font-weight: 700 !important;
-          letter-spacing: 0.06em !important;
-          padding: 4px 2px !important;
-          text-transform: uppercase !important;
-        }
-
-        .html-design-shell .gjs-block-category .gjs-title:hover {
-          background: transparent !important;
-        }
-
         .html-design-shell .gjs-blocks-c {
-          display: grid !important;
-          grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-          gap: 6px !important;
           padding: 0 !important;
         }
 
         .html-design-shell .gjs-block {
-          align-items: center !important;
-          background: #ffffff !important;
-          border: 1px solid #d4d4d8 !important;
+          width: 100% !important;
+          min-height: 74px !important;
+          margin: 0 0 8px !important;
+          border: 1px solid #cdd7df !important;
           border-radius: 8px !important;
+          background: #ffffff !important;
           box-shadow: none !important;
-          color: #3f3f46 !important;
-          cursor: grab !important;
-          display: flex !important;
-          flex-direction: column !important;
-          gap: 2px !important;
-          justify-content: center !important;
-          margin: 0 !important;
-          min-height: 64px !important;
-          min-width: 0 !important;
-          padding: 8px 4px !important;
-          width: auto !important;
         }
 
         .html-design-shell .gjs-block:hover {
-          background: #f0f9fc !important;
-          border-color: #0b6886 !important;
+          border-color: #56b7da !important;
+          background: #f4fbfe !important;
         }
 
         .html-design-shell .gjs-block-label {
-          color: #3f3f46 !important;
-          font-size: 11px !important;
+          color: #31556a !important;
+          font-size: 12px !important;
           font-weight: 600 !important;
-          line-height: 1.2 !important;
-        }
-
-        .html-design-shell .gjs-block__media svg {
-          height: 20px !important;
-          width: 20px !important;
         }
 
         .html-design-shell .gjs-sm-sector-title,
         .html-design-shell .gjs-trt-trait__label,
-        .html-design-shell .gjs-layer-title,
+        .html-design-shell .gjs-layer-title {
+          color: #334155 !important;
+        }
+
+        .html-design-shell .gjs-sm-sector-title,
         .html-design-shell .gjs-sm-label,
         .html-design-shell .gjs-sm-property,
-        .html-design-shell .gjs-label,
+        .html-design-shell .gjs-sm-clear,
         .html-design-shell .gjs-trt-trait,
+        .html-design-shell .gjs-trt-trait__label,
+        .html-design-shell .gjs-label,
+        .html-design-shell .gjs-field,
+        .html-design-shell .gjs-field input,
+        .html-design-shell .gjs-field select,
+        .html-design-shell .gjs-field textarea,
         .html-design-shell .gjs-layer,
+        .html-design-shell .gjs-layer-title,
         .html-design-shell .gjs-layer-name {
-          color: #18181b !important;
+          color: #111827 !important;
+        }
+
+        .html-design-shell .gjs-field input,
+        .html-design-shell .gjs-field select,
+        .html-design-shell .gjs-field textarea {
+          background: #ffffff !important;
+          color: #111827 !important;
+          -webkit-text-fill-color: #111827 !important;
+          opacity: 1 !important;
+        }
+
+        .html-design-shell .gjs-field input::placeholder,
+        .html-design-shell .gjs-field textarea::placeholder {
+          color: #374151 !important;
+          opacity: 1 !important;
+        }
+
+        .html-design-shell .gjs-field input:disabled,
+        .html-design-shell .gjs-field select:disabled,
+        .html-design-shell .gjs-field textarea:disabled,
+        .html-design-shell .gjs-field input[readonly],
+        .html-design-shell .gjs-field textarea[readonly] {
+          color: #111827 !important;
+          -webkit-text-fill-color: #111827 !important;
+          opacity: 1 !important;
         }
 
         .html-design-shell .gjs-one-bg,
@@ -1173,57 +1240,90 @@ export function HtmlTemplateDesignEditor({
         .html-design-shell .gjs-sm-properties,
         .html-design-shell .gjs-traits-c,
         .html-design-shell .gjs-layers {
-          background: #fafafa !important;
+          background: #f3f6f8 !important;
         }
 
-        .html-design-shell .gjs-field,
-        .html-design-shell .gjs-field input,
-        .html-design-shell .gjs-field select,
-        .html-design-shell .gjs-field textarea {
+        .html-design-shell .gjs-mdl-container {
+          background: rgb(15 23 42 / 0.32) !important;
+        }
+
+        .html-design-shell .gjs-mdl-dialog {
+          width: min(850px, calc(100vw - 48px)) !important;
+          border: 1px solid #e2e8f0 !important;
+          border-radius: 10px !important;
           background: #ffffff !important;
-          color: #18181b !important;
-          -webkit-text-fill-color: #18181b !important;
+          color: #111827 !important;
+          box-shadow: 0 24px 60px rgb(15 23 42 / 0.24) !important;
+          overflow: hidden !important;
+        }
+
+        .html-design-shell .gjs-mdl-header {
+          display: flex !important;
+          align-items: center !important;
+          min-height: 48px !important;
+          border-bottom: 1px solid #e2e8f0 !important;
+          padding: 12px 16px !important;
+          background: #ffffff !important;
+        }
+
+        .html-design-shell .gjs-mdl-title {
+          color: #0f172a !important;
+          font-size: 16px !important;
+          font-weight: 700 !important;
+        }
+
+        .html-design-shell .gjs-mdl-btn-close {
+          top: 10px !important;
+          right: 14px !important;
+          color: #94a3b8 !important;
           opacity: 1 !important;
         }
 
-        .html-design-shell .gjs-field input::placeholder,
-        .html-design-shell .gjs-field textarea::placeholder {
-          color: #71717a !important;
-          opacity: 1 !important;
+        .html-design-shell .gjs-mdl-content {
+          padding: 16px !important;
         }
 
-        .html-design-shell .gjs-toolbar {
-          background: #18181b !important;
-          border-radius: 6px !important;
-        }
-
+        /* Native text toolbar, kept in the same light style as the shell. */
         .html-design-shell .gjs-rte-toolbar {
-          background: #18181b !important;
-          border-radius: 8px !important;
-          border: 1px solid #3f3f46 !important;
-          padding: 2px !important;
+          border: 1px solid #cbd5e1 !important;
+          border-radius: 10px !important;
+          background: #f1f5f9 !important;
+          box-shadow: 0 4px 24px rgba(0, 0, 0, 0.13), 0 1.5px 6px rgba(0, 0, 0, 0.08) !important;
+          padding: 4px 6px !important;
+        }
+
+        .html-design-shell .gjs-rte-actionbar {
+          display: flex !important;
+          flex-wrap: nowrap !important;
+          gap: 3px !important;
         }
 
         .html-design-shell .gjs-rte-action {
-          color: #ffffff !important;
-          border: none !important;
-          padding: 4px 7px !important;
-          border-radius: 4px !important;
-          font-size: 12px !important;
+          min-width: 0 !important;
+          min-height: 30px !important;
+          border: 1px solid #d1d5db !important;
+          border-radius: 6px !important;
+          background: #ffffff !important;
+          color: #0f172a !important;
+          font-size: 13px !important;
+          line-height: 1 !important;
+          padding: 0 7px !important;
         }
 
         .html-design-shell .gjs-rte-action:hover {
-          background: #27272a !important;
+          border-color: #56b7da !important;
+          background: #f4fbfe !important;
         }
 
         .html-design-shell .gjs-rte-select {
+          height: 30px !important;
+          min-width: 0 !important;
+          border: 1px solid #d1d5db !important;
+          border-radius: 6px !important;
           background: #ffffff !important;
-          border: none !important;
-          border-radius: 4px !important;
-          color: #18181b !important;
-          font-size: 11px !important;
-          height: 26px !important;
-          margin: 2px 2px !important;
+          color: #0f172a !important;
+          font-size: 12px !important;
+          padding: 0 4px !important;
         }
       `}</style>
     </div>
