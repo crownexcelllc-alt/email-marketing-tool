@@ -20,6 +20,10 @@ const nextConfig: NextConfig = {
     return [{ source, destination: api + source, permanent: false }];
   },
   reactCompiler: true,
+  // The app is opened through the public domain while the dev server runs on
+  // localhost; without this the browser blocks the dev/HMR resources and keeps
+  // serving stale chunks after edits.
+  allowedDevOrigins: ["127.0.0.1", "emailmarketing.techsolutionor.com"],
   turbopack: {
     root: __dirname,
   },
