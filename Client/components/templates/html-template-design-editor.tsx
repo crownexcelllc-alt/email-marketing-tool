@@ -1377,15 +1377,16 @@ export function HtmlTemplateDesignEditor({
         }
 
         .html-design-shell .gjs-rte-action {
-          min-width: 0 !important;
-          min-height: 30px !important;
+          width: auto !important;
+          min-width: 30px !important;
+          height: 30px !important;
           border: 1px solid #d1d5db !important;
           border-radius: 6px !important;
           background: #ffffff !important;
           color: #0f172a !important;
           font-size: 13px !important;
           line-height: 1 !important;
-          padding: 0 7px !important;
+          padding: 0 8px !important;
         }
 
         .html-design-shell .gjs-rte-action:hover {
@@ -1393,15 +1394,26 @@ export function HtmlTemplateDesignEditor({
           background: #f4fbfe !important;
         }
 
+        /* Drop-down actions (Paragraph, size, font, variables) are just a
+           frame for the select, so let the select show the chosen value. */
+        .html-design-shell .gjs-rte-action:has(select) {
+          min-width: 0 !important;
+          border: 0 !important;
+          background: transparent !important;
+          padding: 0 !important;
+        }
+
         .html-design-shell .gjs-rte-select {
           height: 30px !important;
-          min-width: 0 !important;
+          width: auto !important;
+          min-width: 92px !important;
+          max-width: 160px !important;
           border: 1px solid #d1d5db !important;
           border-radius: 6px !important;
           background: #ffffff !important;
           color: #0f172a !important;
           font-size: 12px !important;
-          padding: 0 4px !important;
+          padding: 0 6px !important;
         }
 
         .html-design-shell .gjs-rte-action[data-rte-separator='true'] {
