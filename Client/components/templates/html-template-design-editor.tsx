@@ -32,6 +32,7 @@ interface GrapesComponent {
   getAttributes: () => Record<string, string>;
   setAttributes: (attrs: Record<string, string>) => void;
   getStyle?: () => Record<string, string>;
+  setStyle?: (style: Record<string, string>) => void;
   getEl?: () => HTMLElement | null;
   is?: (type: string) => boolean;
   parent?: () => GrapesComponent | null;
@@ -562,6 +563,132 @@ const RICH_TEXT_ACTIONS = [
   },
 ];
 
+type HtmlSettingsFields = {
+  text: string;
+  textColor: string;
+  fontSize: string;
+  fontFamily: string;
+  lineHeight: string;
+  textAlign: string;
+  background: string;
+  padding: string;
+  width: string;
+  border: string;
+  borderRadius: string;
+  verticalAlign: string;
+  href: string;
+  target: string;
+  src: string;
+  alt: string;
+};
+
+const EMPTY_HTML_SETTINGS: HtmlSettingsFields = {
+  text: '',
+  textColor: '',
+  fontSize: '',
+  fontFamily: '',
+  lineHeight: '',
+  textAlign: '',
+  background: '',
+  padding: '',
+  width: '',
+  border: '',
+  borderRadius: '',
+  verticalAlign: '',
+  href: '',
+  target: '_blank',
+  src: '',
+  alt: '',
+};
+
+function getComponentChildren(component: GrapesComponent | null): GrapesComponent[] {
+  if (!component) {
+    return [];
+  }
+
+  try {
+    const getter = (component as unknown as { components?: () => unknown }).components;
+    const raw = getter?.call(component);
+    const maybe = raw as { length?: number; at?: (index: number) => unknown } | null;
+    if (!maybe || typeof maybe.length !== 'number') {
+      return [];
+    }
+    const list: GrapesComponent[] = [];
+    for (let i = 0; i < maybe.length; i++) {
+      const item = maybe.at ? maybe.at(i) : (maybe as unknown as ArrayLike<GrapesComponent>)[i];
+      if (item) {
+        list.push(item as GrapesComponent);
+      }
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+function setComponentHtmlContent(component: GrapesComponent | null, html: string): void {
+  if (!component) {
+    return;
+  }
+
+  try {
+    const setter = (component as unknown as { components?: (content: unknown) => unknown })
+      .components;
+    setter?.call(component, html);
+    component.set('content', '', { silent: true });
+  } catch {
+    try {
+      component.set('content', html);
+    } catch {
+      // no-op: detached component while editing quickly
+    }
+  }
+}
+
+function getComponentText(component: GrapesComponent | null): string {
+  if (!component) {
+    return '';
+  }
+
+  const children = getComponentChildren(component);
+  if (children.length) {
+    return children
+      .map((child) => {
+        const childType = String(child.get?.('type') ?? '');
+        if (childType === 'textnode') {
+          return String(child.get?.('content') ?? '');
+        }
+        return getComponentText(child);
+      })
+      .join('')
+      .trim();
+  }
+
+  return String(component.get?.('content') ?? '').trim();
+}
+
+function plainTextToHtml(input: string): string {
+  const escaped = input.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  return escaped.replace(/\r?\n/g, '<br>');
+}
+
+function toHexColor(value: string): string {
+  const raw = value.trim();
+  if (/^#[0-9a-f]{6}$/i.test(raw)) {
+    return raw;
+  }
+  if (/^#[0-9a-f]{3}$/i.test(raw)) {
+    return `#${raw[1]}${raw[1]}${raw[2]}${raw[2]}${raw[3]}${raw[3]}`;
+  }
+  const match = raw.match(/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+  if (match) {
+    const toHex = (channel: string) =>
+      Math.max(0, Math.min(255, Number(channel))).toString(16).padStart(2, '0');
+    return `#${toHex(match[1])}${toHex(match[2])}${toHex(match[3])}`;
+  }
+  return '#000000';
+}
+
 /**
  * Images: expose the source field in the Settings tab and open our Image
  * Manager (instead of the empty GrapesJS asset modal) on double click.
@@ -665,6 +792,7 @@ export function HtmlTemplateDesignEditor({
   );
   const [previewMode, setPreviewMode] = useState(false);
   const [isImagePickerOpen, setIsImagePickerOpen] = useState(false);
+  const [htmlSettings, setHtmlSettings] = useState<HtmlSettingsFields>(EMPTY_HTML_SETTINGS);
 
   onChangeRef.current = onChange;
   onUserEditRef.current = onUserEdit;
@@ -688,6 +816,48 @@ export function HtmlTemplateDesignEditor({
   const selectedImageSrc = isImageSelected
     ? String(selectedComponent?.get?.('src') ?? (selectedComponent?.getAttributes?.() ?? {}).src ?? '')
     : '';
+  const selectedStyles = selectedComponent?.getStyle?.() ?? {};
+  const selectedTag = String(selectedComponent?.get?.('tagName') ?? '').toLowerCase();
+  const isTextElement = selectedType === 'text' || selectedType === 'textnode';
+  const isAnchorElement = selectedTag === 'a';
+  const isButtonElement =
+    isAnchorElement && String(selectedStyles.display ?? '').toLowerCase().includes('inline-block');
+  const isLinkElement = isAnchorElement && !isButtonElement;
+  const selectedParent = selectedComponent?.parent?.() ?? null;
+  const selectedParentTag = String(selectedParent?.get?.('tagName') ?? '').toLowerCase();
+  const selectedParentStyles = selectedParent?.getStyle?.() ?? {};
+  const isButtonTextElement =
+    isTextElement &&
+    selectedParentTag === 'a' &&
+    String(selectedParentStyles.display ?? '').toLowerCase().includes('inline-block');
+
+  useEffect(() => {
+    if (!selectedComponent) {
+      setHtmlSettings(EMPTY_HTML_SETTINGS);
+      return;
+    }
+
+    const styles = selectedComponent.getStyle?.() ?? {};
+    const attrs = selectedComponent.getAttributes?.() ?? {};
+    setHtmlSettings({
+      text: getComponentText(selectedComponent),
+      textColor: styles.color ?? '',
+      fontSize: styles['font-size'] ?? '',
+      fontFamily: styles['font-family'] ?? '',
+      lineHeight: styles['line-height'] ?? '',
+      textAlign: styles['text-align'] ?? '',
+      background: styles['background-color'] ?? '',
+      padding: styles.padding ?? '',
+      width: styles.width ?? '',
+      border: styles.border ?? '',
+      borderRadius: styles['border-radius'] ?? '',
+      verticalAlign: styles['vertical-align'] ?? '',
+      href: attrs.href ?? '',
+      target: attrs.target ?? '_blank',
+      src: attrs.src ?? String(selectedComponent.get?.('src') ?? ''),
+      alt: attrs.alt ?? '',
+    });
+  }, [selectedComponent]);
 
   useEffect(() => {
     let disposed = false;
@@ -950,26 +1120,405 @@ export function HtmlTemplateDesignEditor({
 
   const previewDocument = useMemo(() => buildPreviewSrcDoc(value), [value]);
 
-  const renderImagePanel = () => (
-    <div className="space-y-3 rounded-md border border-slate-300 bg-white p-3">
-      <div className="text-sm font-semibold text-[#0b6886]">Image</div>
-      {selectedImageSrc ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={selectedImageSrc}
-          alt=""
-          className="h-24 w-full rounded border border-slate-200 bg-slate-50 object-contain"
+  const updateSelectedStyleProp = (property: string, value: string) => {
+    const component = selectedComponent;
+    if (!component) {
+      return;
+    }
+    const current = component.getStyle?.() ?? {};
+    const next: Record<string, string> = { ...current };
+    const trimmed = value.trim();
+    if (trimmed) {
+      next[property] = trimmed;
+    } else {
+      delete next[property];
+    }
+    try {
+      component.setStyle?.(next);
+    } catch {
+      // no-op: detached component while editing quickly
+    }
+    bumpSelectedComponent((version) => version + 1);
+  };
+
+  const updateSelectedAttributeProp = (key: string, value: string) => {
+    const component = selectedComponent;
+    if (!component) {
+      return;
+    }
+    const current = component.getAttributes?.() ?? {};
+    const next: Record<string, string> = { ...current };
+    const trimmed = value.trim();
+    if (trimmed) {
+      next[key] = trimmed;
+    } else {
+      delete next[key];
+    }
+    try {
+      component.setAttributes?.(next);
+    } catch {
+      // no-op: detached component while editing quickly
+    }
+    bumpSelectedComponent((version) => version + 1);
+  };
+
+  const updateSelectedText = (value: string) => {
+    const component = selectedComponent;
+    if (!component) {
+      return;
+    }
+    const children = getComponentChildren(component);
+    const textChild = children.find((child) => String(child.get?.('type') ?? '') === 'text');
+    setComponentHtmlContent(textChild ?? component, plainTextToHtml(value));
+    bumpSelectedComponent((version) => version + 1);
+  };
+
+  const handleSettingStyle = (key: keyof HtmlSettingsFields, property: string, value: string) => {
+    setHtmlSettings((prev) => ({ ...prev, [key]: value }));
+    updateSelectedStyleProp(property, value);
+  };
+
+  const handleSettingAttribute = (key: keyof HtmlSettingsFields, name: string, value: string) => {
+    setHtmlSettings((prev) => ({ ...prev, [key]: value }));
+    updateSelectedAttributeProp(name, value);
+  };
+
+  const handleSettingText = (value: string) => {
+    setHtmlSettings((prev) => ({ ...prev, text: value }));
+    updateSelectedText(value);
+  };
+
+  const handleSettingImageSrc = (value: string) => {
+    setHtmlSettings((prev) => ({ ...prev, src: value }));
+    const component = selectedComponent;
+    if (!component) {
+      return;
+    }
+    updateSelectedAttributeProp('src', value);
+    try {
+      component.set?.('src', value);
+    } catch {
+      // no-op
+    }
+  };
+
+  const settingsInputClass =
+    'w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-[#0b6886]';
+  const settingsLabelClass = 'mb-1 block text-xs font-semibold text-slate-700';
+
+  const renderColorSetting = (
+    label: string,
+    value: string,
+    onChange: (next: string) => void,
+  ) => (
+    <label className="block">
+      <span className={settingsLabelClass}>{label}</span>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          className="h-8 w-10 shrink-0 cursor-pointer rounded border border-slate-300 bg-white"
+          value={toHexColor(value)}
+          onChange={(event) => onChange(event.target.value)}
         />
-      ) : null}
-      <Button type="button" size="sm" className="h-8 w-full" onClick={openImagePicker}>
-        <ImagePlus className="h-3.5 w-3.5" />
-        Change image
-      </Button>
-      <p className="text-xs leading-relaxed text-slate-600">
-        Pick a picture from the Image Manager. Double-clicking an image in the design opens it too.
-      </p>
-    </div>
+        <input
+          type="text"
+          className={settingsInputClass}
+          placeholder="#111827"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </div>
+    </label>
   );
+
+  const renderComponentSettings = () => {
+    if (!selectedComponent) {
+      return null;
+    }
+
+    const title = isImageSelected
+      ? 'Image settings'
+      : isButtonElement
+        ? 'Button settings'
+        : isLinkElement
+          ? 'Link settings'
+          : isButtonTextElement
+            ? 'Button text'
+            : isTextElement
+              ? 'Text settings'
+              : 'Element settings';
+
+    return (
+      <div className="space-y-3 rounded-md border border-slate-300 bg-white p-3">
+        <div className="text-sm font-semibold text-[#0b6886]">{title}</div>
+
+        {isImageSelected ? (
+          <>
+            {selectedImageSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={selectedImageSrc}
+                alt=""
+                className="h-24 w-full rounded border border-slate-200 bg-slate-50 object-contain"
+              />
+            ) : null}
+            <Button type="button" size="sm" className="h-8 w-full" onClick={openImagePicker}>
+              <ImagePlus className="h-3.5 w-3.5" />
+              Change image
+            </Button>
+            <label className="block">
+              <span className={settingsLabelClass}>Image URL</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="https://example.com/image.jpg"
+                value={htmlSettings.src}
+                onChange={(event) => handleSettingImageSrc(event.target.value)}
+              />
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Alt text</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="Describe the image"
+                value={htmlSettings.alt}
+                onChange={(event) =>
+                  handleSettingAttribute('alt', 'alt', event.target.value)
+                }
+              />
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Width</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="100%"
+                value={htmlSettings.width}
+                onChange={(event) =>
+                  handleSettingStyle('width', 'width', event.target.value)
+                }
+              />
+            </label>
+          </>
+        ) : null}
+
+        {isButtonElement || isLinkElement ? (
+          <>
+            <label className="block">
+              <span className={settingsLabelClass}>
+                {isButtonElement ? 'Button text' : 'Link text'}
+              </span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                value={htmlSettings.text}
+                onChange={(event) => handleSettingText(event.target.value)}
+              />
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Link URL</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="https://example.com"
+                value={htmlSettings.href}
+                onChange={(event) =>
+                  handleSettingAttribute('href', 'href', event.target.value)
+                }
+              />
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Open in</span>
+              <select
+                className={settingsInputClass}
+                value={htmlSettings.target}
+                onChange={(event) =>
+                  handleSettingAttribute('target', 'target', event.target.value)
+                }
+              >
+                <option value="_blank">New tab</option>
+                <option value="_self">Same tab</option>
+              </select>
+            </label>
+          </>
+        ) : null}
+
+        {isButtonElement ? (
+          <>
+            {renderColorSetting('Background color', htmlSettings.background, (next) =>
+              handleSettingStyle('background', 'background-color', next),
+            )}
+            <label className="block">
+              <span className={settingsLabelClass}>Padding</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="12px 28px"
+                value={htmlSettings.padding}
+                onChange={(event) =>
+                  handleSettingStyle('padding', 'padding', event.target.value)
+                }
+              />
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Corner radius</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="6px"
+                value={htmlSettings.borderRadius}
+                onChange={(event) =>
+                  handleSettingStyle('borderRadius', 'border-radius', event.target.value)
+                }
+              />
+            </label>
+          </>
+        ) : null}
+
+        {isTextElement && !isButtonTextElement ? (
+          <label className="block">
+            <span className={settingsLabelClass}>Text</span>
+            <textarea
+              className={settingsInputClass}
+              rows={3}
+              value={htmlSettings.text}
+              onChange={(event) => handleSettingText(event.target.value)}
+            />
+          </label>
+        ) : null}
+
+        {isTextElement || isButtonTextElement ? (
+          <>
+            {renderColorSetting('Text color', htmlSettings.textColor, (next) =>
+              handleSettingStyle('textColor', 'color', next),
+            )}
+            <label className="block">
+              <span className={settingsLabelClass}>Font size</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="16px"
+                value={htmlSettings.fontSize}
+                onChange={(event) =>
+                  handleSettingStyle('fontSize', 'font-size', event.target.value)
+                }
+              />
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Font</span>
+              <select
+                className={settingsInputClass}
+                value={htmlSettings.fontFamily}
+                onChange={(event) =>
+                  handleSettingStyle('fontFamily', 'font-family', event.target.value)
+                }
+              >
+                <option value="">Default</option>
+                <option value="Arial, Helvetica, sans-serif">Arial</option>
+                <option value="Helvetica, Arial, sans-serif">Helvetica</option>
+                <option value="'Trebuchet MS', Helvetica, sans-serif">Trebuchet MS</option>
+                <option value="Georgia, serif">Georgia</option>
+                <option value="'Times New Roman', Times, serif">Times New Roman</option>
+                <option value="Tahoma, Verdana, sans-serif">Tahoma</option>
+                <option value="Verdana, Geneva, sans-serif">Verdana</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Line height</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="1.6"
+                value={htmlSettings.lineHeight}
+                onChange={(event) =>
+                  handleSettingStyle('lineHeight', 'line-height', event.target.value)
+                }
+              />
+            </label>
+          </>
+        ) : null}
+
+        {!isImageSelected && !isAnchorElement ? (
+          <>
+            {renderColorSetting('Background color', htmlSettings.background, (next) =>
+              handleSettingStyle('background', 'background-color', next),
+            )}
+            <label className="block">
+              <span className={settingsLabelClass}>Padding</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="16px"
+                value={htmlSettings.padding}
+                onChange={(event) =>
+                  handleSettingStyle('padding', 'padding', event.target.value)
+                }
+              />
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Width</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="100%"
+                value={htmlSettings.width}
+                onChange={(event) =>
+                  handleSettingStyle('width', 'width', event.target.value)
+                }
+              />
+            </label>
+          </>
+        ) : null}
+
+        {!isImageSelected && !isAnchorElement ? (
+          <>
+            <label className="block">
+              <span className={settingsLabelClass}>Text align</span>
+              <select
+                className={settingsInputClass}
+                value={htmlSettings.textAlign}
+                onChange={(event) =>
+                  handleSettingStyle('textAlign', 'text-align', event.target.value)
+                }
+              >
+                <option value="">Default</option>
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Border</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="1px solid #d1d5db"
+                value={htmlSettings.border}
+                onChange={(event) =>
+                  handleSettingStyle('border', 'border', event.target.value)
+                }
+              />
+            </label>
+            <label className="block">
+              <span className={settingsLabelClass}>Corner radius</span>
+              <input
+                type="text"
+                className={settingsInputClass}
+                placeholder="6px"
+                value={htmlSettings.borderRadius}
+                onChange={(event) =>
+                  handleSettingStyle('borderRadius', 'border-radius', event.target.value)
+                }
+              />
+            </label>
+          </>
+        ) : null}
+
+        <div id={targets.traits} />
+      </div>
+    );
+  };
 
   return (
     <div
@@ -1133,21 +1682,11 @@ export function HtmlTemplateDesignEditor({
             <div className={cn('space-y-3', activeRightPanel === 'traits' ? 'block' : 'hidden')}>
               {!selectedComponent ? (
                 <div className="rounded-md border border-slate-300 bg-white p-3 text-xs leading-relaxed text-slate-600">
-                  Select an element to see its settings.
+                  Click any element in the design to see its settings here.
                 </div>
-              ) : null}
-
-              {isImageSelected ? renderImagePanel() : null}
-
-              {selectedComponent && !isImageSelected ? (
-                <div className="rounded-md border border-slate-300 bg-white p-3 text-xs leading-relaxed text-slate-600">
-                  {selectedType === 'text' || selectedType === 'textnode'
-                    ? 'Double-click the text in the design to change the wording. Use the Styles tab to change the font, size and colour.'
-                    : 'Change the link, spacing or colours of this element with the fields below and the Styles tab.'}
-                </div>
-              ) : null}
-
-              <div id={targets.traits} />
+              ) : (
+                renderComponentSettings()
+              )}
             </div>
 
             <div
