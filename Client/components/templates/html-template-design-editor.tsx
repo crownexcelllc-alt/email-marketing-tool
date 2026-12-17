@@ -50,6 +50,7 @@ interface GrapesEditor {
   select?: (component: GrapesComponent) => void;
   setDevice?: (name: string) => void;
   on: (event: string, callback: (...args: unknown[]) => void) => void;
+  runCommand?: (id: string, options?: Record<string, unknown>) => unknown;
   destroy: () => void;
   UndoManager?: { undo: (all?: boolean) => void; redo: (all?: boolean) => void };
   Canvas?: {
@@ -452,34 +453,111 @@ const RTE_VARIABLES = [
   '{{campaign.name}}',
 ];
 
+type RteLike = {
+  exec: (command: string, value?: string) => void;
+  insertHTML: (html: string) => void;
+  selection: () => Selection | null;
+  disable?: () => void;
+};
+type RteAction = { btn?: Element | null };
+
+const rteSelectValue = (action?: RteAction): string =>
+  (action?.btn?.querySelector('select') as HTMLSelectElement | null)?.value ?? '';
+
+const rteSeparator = (name: string, title: string) => ({
+  name,
+  icon: '<span class="gjs-rte-separator"></span>',
+  attributes: { title, 'data-rte-separator': 'true' },
+});
+
 const RICH_TEXT_ACTIONS = [
+  {
+    name: 'formatBlock',
+    icon: `<select class="gjs-rte-select" title="Text style"><option value="p" selected>Paragraph</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option><option value="pre">Preformatted</option></select>`,
+    event: 'change',
+    attributes: { title: 'Text style' },
+    result: (rte: RteLike, action?: RteAction) => {
+      const tag = rteSelectValue(action);
+      if (tag) {
+        rte.exec('formatBlock', `<${tag}>`);
+      }
+    },
+  },
+  {
+    name: 'fontSize',
+    icon: `<select class="gjs-rte-select" title="Font size"><option value="2">12px</option><option value="3" selected>14px</option><option value="4">16px</option><option value="5">18px</option><option value="6">24px</option></select>`,
+    event: 'change',
+    attributes: { title: 'Font size' },
+    result: (rte: RteLike, action?: RteAction) => {
+      const size = rteSelectValue(action);
+      if (size) {
+        rte.exec('fontSize', size);
+      }
+    },
+  },
+  {
+    name: 'fontName',
+    icon: `<select class="gjs-rte-select" title="Font family"><option value="Arial" selected>Arial</option><option value="Helvetica">Helvetica</option><option value="'Times New Roman'">Times New Roman</option><option value="Georgia">Georgia</option><option value="Tahoma">Tahoma</option><option value="Verdana">Verdana</option></select>`,
+    event: 'change',
+    attributes: { title: 'Font family' },
+    result: (rte: RteLike, action?: RteAction) => {
+      const font = rteSelectValue(action);
+      if (font) {
+        rte.exec('fontName', font);
+      }
+    },
+  },
+  rteSeparator('separator-1', 'Text formatting'),
   { name: 'bold', icon: '<b>B</b>', attributes: { title: 'Bold' } },
   { name: 'italic', icon: '<i>I</i>', attributes: { title: 'Italic' } },
   { name: 'underline', icon: '<u>U</u>', attributes: { title: 'Underline' } },
   { name: 'strikeThrough', icon: '<s>S</s>', attributes: { title: 'Strike-through' } },
+  rteSeparator('separator-2', 'Alignment'),
   { name: 'justifyLeft', icon: '&#8676;', attributes: { title: 'Align left' } },
   { name: 'justifyCenter', icon: '&#8596;', attributes: { title: 'Align center' } },
   { name: 'justifyRight', icon: '&#8677;', attributes: { title: 'Align right' } },
-  { name: 'insertUnorderedList', icon: '&#8226; List', attributes: { title: 'Bullet list' } },
-  { name: 'insertOrderedList', icon: '1. List', attributes: { title: 'Numbered list' } },
+  rteSeparator('separator-3', 'Lists'),
+  { name: 'insertOrderedList', icon: '1.', attributes: { title: 'Number list' } },
+  { name: 'insertUnorderedList', icon: '&#8226;', attributes: { title: 'Bullet list' } },
+  { name: 'outdent', icon: '&#8672;', attributes: { title: 'Outdent' } },
+  { name: 'indent', icon: '&#8674;', attributes: { title: 'Indent' } },
+  rteSeparator('separator-4', 'Link'),
+  {
+    name: 'createLink',
+    icon: '&#128279;',
+    attributes: { title: 'Insert link' },
+    result: (rte: RteLike) => {
+      const url = window.prompt('Link URL', 'https://');
+      if (url) {
+        rte.exec('createLink', url);
+      }
+    },
+  },
+  { name: 'unlink', icon: '&#128683;', attributes: { title: 'Remove link' } },
+  rteSeparator('separator-5', 'Variables'),
   {
     name: 'insertVariable',
-    icon: `<select class="gjs-rte-select"><option value="" selected>Insert variable</option>${RTE_VARIABLES.map(
+    icon: `<select class="gjs-rte-select" title="Variables"><option value="" selected>Variables</option>${RTE_VARIABLES.map(
       (variable) => `<option value="${variable}">${variable}</option>`,
     ).join('')}</select>`,
     event: 'change',
     attributes: { title: 'Insert variable' },
-    result: (
-      rte: { selection: () => Selection | null; insertHTML: (html: string) => void },
-      action?: { btn?: Element | null },
-    ) => {
-      const selectEl = (action?.btn?.querySelector('select') as HTMLSelectElement | null) ?? null;
-      const variable = selectEl?.value ?? '';
+    result: (rte: RteLike, action?: RteAction) => {
+      const variable = rteSelectValue(action);
       if (!variable) {
         return;
       }
       const selectedText = rte.selection()?.toString() ?? '';
       rte.insertHTML(selectedText ? `${selectedText}${variable}` : variable);
+    },
+  },
+  rteSeparator('separator-6', 'Close'),
+  {
+    name: 'closeRte',
+    icon: '<span style="color:#ef4444;font-weight:700">&#10005;</span>',
+    attributes: { title: 'Close toolbar' },
+    result: (rte: RteLike) => {
+      rte.disable?.();
     },
   },
 ];
@@ -1324,6 +1402,23 @@ export function HtmlTemplateDesignEditor({
           color: #0f172a !important;
           font-size: 12px !important;
           padding: 0 4px !important;
+        }
+
+        .html-design-shell .gjs-rte-action[data-rte-separator='true'] {
+          min-width: 1px !important;
+          width: 1px !important;
+          padding: 0 !important;
+          border: 0 !important;
+          background: transparent !important;
+          pointer-events: none !important;
+        }
+
+        .html-design-shell .gjs-rte-separator {
+          display: inline-block !important;
+          width: 1px !important;
+          height: 22px !important;
+          background: #cbd5e1 !important;
+          margin: 4px 2px !important;
         }
       `}</style>
     </div>
