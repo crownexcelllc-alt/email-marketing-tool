@@ -40,6 +40,7 @@ interface GrapesComponent {
   remove?: () => void;
   getInnerHTML?: (opts?: Record<string, unknown>) => string;
   toHTML?: () => string;
+  trigger?: (event: string, ...args: unknown[]) => void;
 }
 
 interface GrapesEditor {
@@ -689,6 +690,75 @@ function toHexColor(value: string): string {
   return '#000000';
 }
 
+function findEditableTextChild(component: GrapesComponent): GrapesComponent | null {
+  const children = getComponentChildren(component);
+  for (const child of children) {
+    const type = String(child.get?.('type') ?? '');
+    if (type === 'text') {
+      return child;
+    }
+    if (type !== 'textnode') {
+      const nested = findEditableTextChild(child);
+      if (nested) {
+        return nested;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Table cells (and other plain containers) are not text components in
+ * GrapesJS, so double-clicking them does nothing. Keep the cell's text inside
+ * an editable span instead, then start editing it — the cell keeps its own
+ * styling and the saved HTML stays a normal table cell.
+ */
+function startContainerTextEditing(container: GrapesComponent): void {
+  const existing = findEditableTextChild(container);
+  if (existing) {
+    existing.trigger?.('focus');
+    return;
+  }
+
+  const text = getComponentText(container);
+  const html = text ? plainTextToHtml(text) : '&nbsp;';
+  setComponentHtmlContent(container, `<span>${html}</span>`);
+
+  const created = findEditableTextChild(container);
+  if (created) {
+    window.setTimeout(() => created.trigger?.('focus'), 0);
+  }
+}
+
+/**
+ * Table cells: double-click starts editing their text (see above).
+ * Registered as a plugin so cells already in the pasted HTML use it.
+ */
+function registerEmailCellType(editor: GrapesEditor): void {
+  editor.Components?.addType?.('email-cell', {
+    extend: 'cell',
+    isComponent: (element: HTMLElement) => {
+      const tag = element.tagName;
+      return tag === 'TD' || tag === 'TH' ? { type: 'email-cell' } : false;
+    },
+    view: {
+      events(this: { el?: HTMLElement }) {
+        return { dblclick: 'onCellDoubleClick' };
+      },
+      onCellDoubleClick(this: { model?: GrapesComponent; el?: HTMLElement }, ev?: Event) {
+        const target = ev?.target as HTMLElement | null;
+        if (target && (target.closest('img') || target.closest('a'))) {
+          return;
+        }
+        const component = this.model ?? null;
+        if (component) {
+          startContainerTextEditing(component);
+        }
+      },
+    },
+  });
+}
+
 /**
  * Images: expose the source field in the Settings tab and open our Image
  * Manager (instead of the empty GrapesJS asset modal) on double click.
@@ -923,6 +993,7 @@ export function HtmlTemplateDesignEditor({
                 imageReplaceTargetRef.current = component;
                 setIsImagePickerOpen(true);
               });
+              registerEmailCellType(editorInstance as GrapesEditor);
             },
           ],
           components: initialComponents,
