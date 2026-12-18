@@ -3176,8 +3176,10 @@ export function LayoutTemplateEditor({
           container: containerRef.current,
           fromElement: false,
           // HTML email designs rely on inline styles for their visible colors
-          // and spacing; keep those styles on the canvas components.
+          // and spacing; keep those styles on the canvas components instead of
+          // moving them into generated GrapesJS classes and CSS rules.
           avoidInlineStyle: isHtmlMode ? false : true,
+          forceClass: isHtmlMode ? false : true,
           storageManager: false,
           noticeOnUnload: false,
           sortable: true,
