@@ -97,6 +97,7 @@ interface CsvPreviewDashboardProps {
   isImporting: boolean;
   categories: string[];
   onStartImport: (category?: string, importName?: string, onlyWithEmail?: boolean) => void;
+  onCreateCategory: (category: string) => Promise<string>;
   onCancel: () => void;
 }
 
@@ -121,6 +122,7 @@ export function CsvPreviewDashboard({
   isImporting,
   categories,
   onStartImport,
+  onCreateCategory,
   onCancel,
 }: CsvPreviewDashboardProps) {
   const [activeFilter, setActiveFilter] = useState<FilterStatus>('all');
@@ -128,6 +130,8 @@ export function CsvPreviewDashboard({
   const [sortKey, setSortKey] = useState<SortKey>('rowNumber');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [selectedCategory, setSelectedCategory] = useState('');
+  const [newCategory, setNewCategory] = useState('');
+  const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   const [importName, setImportName] = useState(fileName);
   const [onlyWithEmail, setOnlyWithEmail] = useState(false);
   const PAGE_SIZE = 20;
@@ -196,6 +200,32 @@ export function CsvPreviewDashboard({
       setSortDir('asc');
     }
     setPage(1);
+  };
+
+  const handleCreateCategory = async () => {
+    const name = newCategory.trim();
+    if (!name || isCreatingCategory || isImporting) return;
+
+    const existingCategory = categories.find(
+      (category) => category.trim().toLocaleLowerCase() === name.toLocaleLowerCase(),
+    );
+    if (existingCategory) {
+      setSelectedCategory(existingCategory);
+      setNewCategory('');
+      return;
+    }
+
+    setIsCreatingCategory(true);
+    try {
+      const createdCategory = await onCreateCategory(name);
+      setSelectedCategory(createdCategory);
+      setNewCategory('');
+    } catch {
+      // The page reports the API error to the user. Keep the entered name so
+      // they can correct it or retry.
+    } finally {
+      setIsCreatingCategory(false);
+    }
   };
 
   const SortIcon = ({ col }: { col: SortKey }) => {
@@ -302,7 +332,7 @@ export function CsvPreviewDashboard({
               </p>
             </div>
 
-            <div className="space-y-1.5 sm:w-52">
+            <div className="space-y-1.5 sm:w-64">
               <label className="text-xs font-medium text-zinc-600">Category</label>
               <select
                 value={selectedCategory}
@@ -317,6 +347,30 @@ export function CsvPreviewDashboard({
                   </option>
                 ))}
               </select>
+              <div className="flex gap-2 pt-1">
+                <Input
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void handleCreateCategory();
+                    }
+                  }}
+                  disabled={isImporting || isCreatingCategory}
+                  placeholder="New category name"
+                  aria-label="New category name"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleCreateCategory()}
+                  disabled={!newCategory.trim() || isImporting || isCreatingCategory}
+                  className="shrink-0"
+                >
+                  {isCreatingCategory ? 'Creating…' : 'Create category'}
+                </Button>
+              </div>
             </div>
 
             <div className="flex items-center gap-2">

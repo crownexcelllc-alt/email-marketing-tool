@@ -91,6 +91,7 @@ interface GrapesEditorInstance {
     findType?: (type: string) => unknown[];
   };
   getSelected?: () => unknown;
+  getHovered?: () => unknown;
   select?: (component: unknown) => void;
   setComponents: (input: string) => void;
   setStyle?: (input: string) => void;
@@ -163,6 +164,8 @@ interface GrapesComponentModel {
 
 interface GrapesComponentCollection {
   indexOf: (component: GrapesComponentModel) => number;
+  length?: number;
+  forEach?: (callback: (component: GrapesComponentModel) => void) => void;
   add: (component: unknown, options?: { at?: number }) => GrapesComponentModel;
 }
 
@@ -1546,6 +1549,8 @@ export function LayoutTemplateEditor({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<GrapesEditorInstance | null>(null);
   const selectedComponentRef = useRef<GrapesComponentModel | null>(null);
+  const hoveredBlockDropTargetRef = useRef<GrapesComponentModel | null>(null);
+  const isHtmlBlockDraggingRef = useRef(false);
   const sectionBackgroundTargetRef = useRef<GrapesComponentModel | null>(null);
   const imageReplaceTargetRef = useRef<GrapesComponentModel | null>(null);
   const applyImageManagerSelectionRef = useRef<(imageUrl: string) => void>(() => {});
@@ -2627,14 +2632,17 @@ export function LayoutTemplateEditor({
 
     Object.entries(updates).forEach(([key, value]) => {
       if (key === 'align') {
-        styleUpdates['text-align'] = value;
         if (String(selectedComponent.getEl?.()?.tagName ?? '').toLowerCase() === 'a') {
-          styleUpdates.display = 'block';
-          styleUpdates.width = String(
-            selectedComponent.getStyle?.().width ?? selectedComponent.getAttributes?.().width ?? 'fit-content',
-          );
-          styleUpdates['margin-left'] = value === 'right' ? 'auto' : '0';
-          styleUpdates['margin-right'] = value === 'left' ? 'auto' : value === 'right' ? '0' : 'auto';
+          // Keep the anchor at its natural size and align it through the
+          // containing cell, which is how HTML email layouts position buttons.
+          const parent = selectedComponent.parent?.();
+          if (parent) applyHtmlStyles(parent, { 'text-align': value });
+          styleUpdates.display = 'inline-block';
+          styleUpdates.width = String(selectedComponent.getStyle?.().width ?? selectedComponent.getAttributes?.().width ?? '');
+          styleUpdates['margin-left'] = '';
+          styleUpdates['margin-right'] = '';
+        } else {
+          styleUpdates['text-align'] = value;
         }
       } else if (key === 'background-url') {
         styleUpdates['background-image'] = value ? 'url("' + value.replaceAll('"', '%22') + '")' : '';
@@ -3275,17 +3283,22 @@ export function LayoutTemplateEditor({
         }
         registerHtmlEmailBlocks(editor);
 
-        // Existing email markup is commonly built from nested tables. Make
-        // their cells valid drop targets so new blocks land in the cell under
-        // the pointer instead of falling back to the top of the email body.
-        const htmlWrapper = editor.getWrapper?.();
-        ['cell', 'div', 'section', 'article'].forEach((type) => {
-          htmlWrapper?.findType?.(type).forEach((item) => {
-            const component = item as GrapesComponentModel;
+        // HTML emails usually use ordinary table elements (whose GrapesJS type
+        // is `default`), so findType('cell') misses their actual <td> nodes.
+        // Walk the component tree and enable the elements users expect to drop
+        // into, or GrapesJS falls back to appending new blocks at the canvas root.
+        const enableHtmlDropTargets = (component: GrapesComponentModel) => {
+          const tagName = String(component.get('tagName') ?? component.getEl?.()?.tagName ?? '').toLowerCase();
+          if (['td', 'th', 'div', 'section', 'article', 'main'].includes(tagName)) {
             component.set('droppable', true);
             component.set('sortable', true);
-          });
-        });
+          }
+
+          const children = component.components?.() as { forEach?: (callback: (child: GrapesComponentModel) => void) => void } | undefined;
+          children?.forEach?.(enableHtmlDropTargets);
+        };
+        const htmlWrapper = editor.getWrapper?.() as unknown as GrapesComponentModel | undefined;
+        if (htmlWrapper) enableHtmlDropTargets(htmlWrapper);
       }
 
       // Override component definitions to enforce GrapesJS native sorting best practices
@@ -3703,12 +3716,66 @@ export function LayoutTemplateEditor({
           bumpSelectedComponent();
         }
       });
+      if (isHtmlMode) {
+        editor.on('block:drag:start', () => {
+          isHtmlBlockDraggingRef.current = true;
+          hoveredBlockDropTargetRef.current = null;
+        });
+        editor.on('component:hover', (component) => {
+          if (isHtmlBlockDraggingRef.current) {
+            hoveredBlockDropTargetRef.current = component as GrapesComponentModel;
+          }
+        });
+        editor.on('block:drag:stop', (component) => {
+          isHtmlBlockDraggingRef.current = false;
+          const dropped = component as GrapesComponentModel | null;
+          const hovered = (editor.getHovered?.() as GrapesComponentModel | null) ?? hoveredBlockDropTargetRef.current;
+          hoveredBlockDropTargetRef.current = null;
+          if (!dropped || !hovered || !dropped.parent) return;
+
+          const containerTags = new Set(['td', 'th', 'div', 'section', 'article', 'main']);
+          const getTagName = (item: GrapesComponentModel) =>
+            String(item.get('tagName') ?? item.getEl?.()?.tagName ?? '').toLowerCase();
+
+          let container: GrapesComponentModel | null = hovered;
+          while (container && !containerTags.has(getTagName(container))) {
+            container = container.parent?.() ?? null;
+          }
+          if (!container) return;
+
+          // Resolve the hovered item to its direct child in the nearest valid
+          // container, then place the new block immediately after that item.
+          let insertionAnchor = hovered;
+          while (insertionAnchor.parent?.() && insertionAnchor.parent?.() !== container) {
+            insertionAnchor = insertionAnchor.parent() as GrapesComponentModel;
+          }
+
+          const siblings = container.components?.() as GrapesComponentCollection | null;
+          if (!siblings) return;
+          let insertionIndex = siblings.length ?? 0;
+          if (insertionAnchor !== container) {
+            const anchorIndex = siblings.indexOf(insertionAnchor);
+            if (anchorIndex < 0) return;
+            insertionIndex = anchorIndex + 1;
+          }
+
+          const currentParent = dropped.parent();
+          const currentSiblings = currentParent?.components?.() as GrapesComponentCollection | null;
+          if (currentParent === container && currentSiblings?.indexOf(dropped) === insertionIndex) {
+            return;
+          }
+
+          dropped.move?.(container, { at: insertionIndex });
+          editor.select?.(dropped);
+          editor.Canvas?.refresh?.();
+        });
+      }
       editor.on('component:add', (component) => {
         const child = component as GrapesComponentModel;
         const childType = String(child.get?.('type') ?? '');
 
         if (isHtmlMode) {
-          const tagName = String(child.getEl?.()?.tagName ?? '').toLowerCase();
+          const tagName = String(child.get?.('tagName') ?? child.getEl?.()?.tagName ?? '').toLowerCase();
           if (['cell', 'div', 'section', 'article'].includes(childType) || ['td', 'div', 'section', 'article'].includes(tagName)) {
             child.set('droppable', true);
             child.set('sortable', true);

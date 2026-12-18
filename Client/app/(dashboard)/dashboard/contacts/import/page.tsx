@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CsvPreviewDashboard } from '@/components/contacts/csv-preview-dashboard';
 import { ImportResultsView } from '@/components/contacts/import-results-view';
-import { importContacts, getContactCategorySummary } from '@/lib/api/contacts';
+import { importContacts, getContactCategorySummary, createContactCategory } from '@/lib/api/contacts';
 import { HttpClientError } from '@/lib/api/errors';
 import { consumePendingImport, clearPendingImport } from '@/lib/utils/csv-import-store';
 import { filterCsvToRowsWithEmail } from '@/lib/utils/csv-preview-parser';
@@ -52,6 +52,28 @@ export default function ImportPreviewPage() {
   const handleCancel = () => {
     clearPendingImport();
     router.push('/dashboard/contacts');
+  };
+
+  const handleCreateCategory = async (categoryName: string): Promise<string> => {
+    try {
+      const created = await createContactCategory(categoryName);
+      setCategories((current) =>
+        current.some((category) => category.toLocaleLowerCase() === created.category.toLocaleLowerCase())
+          ? current
+          : [...current, created.category],
+      );
+      toast.success('Category created and selected.');
+      return created.category;
+    } catch (error: unknown) {
+      const message =
+        error instanceof HttpClientError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Category could not be created. Please try again.';
+      toast.error(message);
+      throw error;
+    }
   };
 
   const handleStartImport = async (
@@ -165,6 +187,7 @@ export default function ImportPreviewPage() {
           result={result}
           isImporting={isImporting}
           categories={categories}
+          onCreateCategory={handleCreateCategory}
           onStartImport={(category, importName) => void handleStartImport(category, importName)}
           onCancel={handleCancel}
         />
