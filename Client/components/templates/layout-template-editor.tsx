@@ -1303,14 +1303,90 @@ function serializeHtmlTemplate(shell: HtmlDocumentShell, body: string, css: stri
   ].join('\n');
 }
 
+// Use the same SVG artwork as the MJML preset so both modes share the block sidebar.
+const EMAIL_BLOCK_ICONS = {
+  oneColumn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2 20h20V4H2v16Zm-1 0V4a1 1 0 0 1 1-1h20a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1Z"/></svg>',
+  twoColumns: '<svg viewBox="0 0 23 24" aria-hidden="true"><path fill="currentColor" d="M2 20h8V4H2v16Zm-1 0V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1ZM13 20h8V4h-8v16Zm-1 0V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1Z"/></svg>',
+  threeColumns: '<svg viewBox="0 0 23 24" aria-hidden="true"><path fill="currentColor" d="M2 20h4V4H2v16Zm-1 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1ZM17 20h4V4h-4v16Zm-1 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1ZM9.5 20h4V4h-4v16Zm-1 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1Z"/></svg>',
+  heading: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 4h2v7h10V4h2v16h-2v-7H7v7H5V4Z"/></svg>',
+  text: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.5,4L19.66,8.35L18.7,8.61C18.25,7.74 17.79,6.87 17.26,6.43C16.73,6 16.11,6 15.5,6H13V16.5C13,17 13,17.5 13.33,17.75C13.67,18 14.33,18 15,18V19H9V18C9.67,18 10.33,18 10.67,17.75C11,17.5 11,17 11,16.5V6H8.5C7.89,6 7.27,6 6.74,6.43C6.21,6.87 5.75,7.74 5.3,8.61L4.34,8.35L5.5,4H18.5Z"/></svg>',
+  image: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21,3H3C2,3 1,4 1,5V19A2,2 0 0,0 3,21H21C22,21 23,20 23,19V5C23,4 22,3 21,3M5,17L8.5,12.5L11,15.5L14.5,11L19,17H5Z"/></svg>',
+  button: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 20.5C20 21.3 19.3 22 18.5 22H13C12.6 22 12.3 21.9 12 21.6L8 17.4L8.7 16.6C8.9 16.4 9.2 16.3 9.5 16.3H9.7L12 18V9C12 8.4 12.4 8 13 8S14 8.4 14 9V13.5L15.2 13.6L19.1 15.8C19.6 16 20 16.6 20 17.1V20.5M20 2H4C2.9 2 2 2.9 2 4V12C2 13.1 2.9 14 4 14H8V12H4V4H20V12H18V14H20C21.1 14 22 13.1 22 12V4C22 2.9 21.1 2 20 2Z"/></svg>',
+  divider: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 18H2V20H21V18M19 10V14H4V10H19M20 8H3C2.45 8 2 8.45 2 9V15C2 15.55 2.45 16 3 16H20C20.55 16 21 15.55 21 15V9C21 8.45 20.55 8 20 8M21 4H2V6H21V4Z"/></svg>',
+};
+
+function createHtmlEmailColumns(count: 1 | 2 | 3): string {
+  const width = count === 3 ? '33.33%' : `${100 / count}%`;
+  const columns = Array.from({ length: count }, (_, index) =>
+    `<td width="${width}" style="width:${width};padding:16px;vertical-align:top;height:60px;"><p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#374151;">Content ${index + 1}</p></td>`,
+  ).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr>${columns}</tr></tbody></table>`;
+}
+
 const HTML_EMAIL_BLOCKS = [
-  { id: 'html-section', label: 'Section', category: 'Layout', content: '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr><td style="padding:24px;vertical-align:top;min-height:60px;"></td></tr></tbody></table>' },
-  { id: 'html-two-columns', label: '2 Columns', category: 'Layout', content: '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr><td width="50%" style="padding:16px;vertical-align:top;min-height:60px;">Left column</td><td width="50%" style="padding:16px;vertical-align:top;min-height:60px;">Right column</td></tr></tbody></table>' },
-  { id: 'html-heading', label: 'Heading', category: 'Content', content: '<h2 style="margin:0;padding:16px 24px 8px;font-family:Arial,Helvetica,sans-serif;font-size:26px;line-height:1.3;font-weight:700;color:#111827;">Your heading goes here</h2>' },
-  { id: 'html-text', label: 'Text', category: 'Content', content: '<p style="margin:0;padding:8px 24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#374151;">Write your message here. Double-click to edit the text.</p>' },
-  { id: 'html-image', label: 'Image', category: 'Content', content: '<img src="https://placehold.co/600x240?text=Your+image" alt="Your image" style="display:block;width:100%;max-width:552px;height:auto;border:0;margin:0 auto;padding:16px 24px;" />' },
-  { id: 'html-button', label: 'Button', category: 'Content', content: '<a href="https://example.com" target="_blank" style="display:inline-block;margin:16px 24px;padding:12px 28px;background-color:#0b6886;border-radius:6px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">Click here</a>' },
-  { id: 'html-divider', label: 'Divider', category: 'Content', content: '<hr style="margin:16px 24px;border:0;border-top:1px solid #d1d5db;" />' },
+  {
+    id: 'html-section',
+    label: 'Section',
+    category: 'Layout',
+    media: EMAIL_BLOCK_ICONS.oneColumn,
+    content: '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr><td style="padding:24px;vertical-align:top;min-height:60px;"></td></tr></tbody></table>',
+  },
+  {
+    id: 'html-one-column',
+    label: '1 Column',
+    category: 'Layout',
+    media: EMAIL_BLOCK_ICONS.oneColumn,
+    content: createHtmlEmailColumns(1),
+  },
+  {
+    id: 'html-two-columns',
+    label: '2 Columns',
+    category: 'Layout',
+    media: EMAIL_BLOCK_ICONS.twoColumns,
+    content: createHtmlEmailColumns(2),
+  },
+  {
+    id: 'html-three-columns',
+    label: '3 Columns',
+    category: 'Layout',
+    media: EMAIL_BLOCK_ICONS.threeColumns,
+    content: createHtmlEmailColumns(3),
+  },
+  {
+    id: 'html-heading',
+    label: 'Heading',
+    category: 'Content',
+    media: EMAIL_BLOCK_ICONS.heading,
+    content: '<h2 style="margin:0;padding:16px 24px 8px;font-family:Arial,Helvetica,sans-serif;font-size:26px;line-height:1.3;font-weight:700;color:#111827;">Your heading goes here</h2>',
+  },
+  {
+    id: 'html-text',
+    label: 'Text',
+    category: 'Content',
+    media: EMAIL_BLOCK_ICONS.text,
+    content: '<p style="margin:0;padding:8px 24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#374151;">Write your message here. Double-click to edit the text.</p>',
+  },
+  {
+    id: 'html-image',
+    label: 'Image',
+    category: 'Content',
+    media: EMAIL_BLOCK_ICONS.image,
+    content: '<img src="https://placehold.co/600x240?text=Your+image" alt="Your image" style="display:block;width:100%;max-width:552px;height:auto;border:0;margin:0 auto;padding:16px 24px;" />',
+  },
+  {
+    id: 'html-button',
+    label: 'Button',
+    category: 'Content',
+    media: EMAIL_BLOCK_ICONS.button,
+    content: '<a href="https://example.com" target="_blank" style="display:inline-block;margin:16px 24px;padding:12px 28px;background-color:#0b6886;border-radius:6px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">Click here</a>',
+  },
+  {
+    id: 'html-divider',
+    label: 'Divider',
+    category: 'Content',
+    media: EMAIL_BLOCK_ICONS.divider,
+    content: '<hr style="margin:16px 24px;border:0;border-top:1px solid #d1d5db;" />',
+  },
 ];
 
 function registerHtmlEmailBlocks(editor: GrapesEditorInstance): void {
@@ -1318,6 +1394,7 @@ function registerHtmlEmailBlocks(editor: GrapesEditorInstance): void {
     editor.BlockManager?.add?.(block.id, {
       label: block.label,
       category: { id: block.category, label: block.category, open: true },
+      media: block.media,
       content: block.content,
       select: true,
     });
