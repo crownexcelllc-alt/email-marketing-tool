@@ -43,6 +43,7 @@ export function CreateAdminUserDialog({
 }: CreateAdminUserDialogProps) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [showPassword, setShowPassword] = useState(false);
+  const [createNewWorkspace, setCreateNewWorkspace] = useState(false);
 
   const togglePermission = (value: string) => {
     setForm((prev) => ({
@@ -55,6 +56,10 @@ export function CreateAdminUserDialog({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+
+    if (!form.workspaceId && !createNewWorkspace) {
+      return;
+    }
 
     await onSubmit({
       fullName: form.fullName.trim(),
@@ -133,15 +138,31 @@ export function CreateAdminUserDialog({
                 id="workspaceId"
                 className="h-10 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
                 value={form.workspaceId}
+                disabled={createNewWorkspace}
                 onChange={(e) => setForm((prev) => ({ ...prev, workspaceId: e.target.value }))}
               >
-                <option value="">Create a new workspace</option>
+                <option value="">Select an existing workspace</option>
                 {workspaceOptions.map((ws) => (
                   <option key={ws.id} value={ws.id}>
                     {ws.name}
                   </option>
                 ))}
               </select>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                aria-pressed={createNewWorkspace}
+                onClick={() => {
+                  setCreateNewWorkspace((current) => !current);
+                  setForm((prev) => ({ ...prev, workspaceId: '' }));
+                }}
+              >
+                {createNewWorkspace ? 'Creating a new workspace for this user' : 'Create a new workspace'}
+              </Button>
+              {!form.workspaceId && !createNewWorkspace ? (
+                <p className="text-xs text-amber-400">Select an existing workspace or explicitly choose to create one.</p>
+              ) : null}
             </div>
 
             <div className="space-y-2">
@@ -150,7 +171,7 @@ export function CreateAdminUserDialog({
                 id="workspaceRole"
                 className="h-10 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 disabled:opacity-50"
                 value={form.workspaceRole}
-                disabled={!form.workspaceId}
+                disabled={!form.workspaceId || createNewWorkspace}
                 onChange={(e) =>
                   setForm((prev) => ({
                     ...prev,
@@ -215,7 +236,7 @@ export function CreateAdminUserDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" disabled={isSubmitting || (!form.workspaceId && !createNewWorkspace)}>
               {isSubmitting ? 'Creating...' : 'Create User'}
             </Button>
           </DialogFooter>
