@@ -24,12 +24,16 @@ export async function deleteAdminWorkspace(id: string): Promise<void> {
 export async function transferAdminUserWorkspace(
   userId: string,
   sourceWorkspaceId: string,
+  targetWorkspaceId: string,
   includeData: boolean,
 ): Promise<void> {
-  await apiRequest<{ status: string }, { sourceWorkspaceId: string; includeData: boolean }>({
+  await apiRequest<
+    { status: string },
+    { sourceWorkspaceId: string; targetWorkspaceId: string; includeData: boolean }
+  >({
     method: 'POST',
     url: `/admin/users/${userId}/transfer-workspace`,
-    data: { sourceWorkspaceId, includeData },
+    data: { sourceWorkspaceId, targetWorkspaceId, includeData },
   });
 }
 

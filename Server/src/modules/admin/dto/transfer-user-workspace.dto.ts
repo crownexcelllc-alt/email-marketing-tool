@@ -4,6 +4,9 @@ export class TransferUserWorkspaceDto {
   @IsMongoId()
   readonly sourceWorkspaceId!: string;
 
+  @IsMongoId()
+  readonly targetWorkspaceId!: string;
+
   @IsOptional()
   @IsBoolean()
   readonly includeData?: boolean;

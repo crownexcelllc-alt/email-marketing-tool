@@ -69,10 +69,14 @@ export class AdminUsersController {
   transferWorkspace(
     @Param('id', ParseObjectIdPipe) id: string,
     @Body() dto: TransferUserWorkspaceDto,
-    @CurrentUser() authUser: AuthUser,
   ): Promise<{ status: string }> {
     return this.adminUsersService
-      .transferUserWorkspace(id, dto.sourceWorkspaceId, dto.includeData ?? false, authUser)
+      .transferUserWorkspace(
+        id,
+        dto.sourceWorkspaceId,
+        dto.targetWorkspaceId,
+        dto.includeData ?? false,
+      )
       .then(() => ({ status: 'TRANSFERRED' }));
   }
 

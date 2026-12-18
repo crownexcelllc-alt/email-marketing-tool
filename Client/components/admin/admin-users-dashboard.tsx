@@ -122,11 +122,12 @@ export function AdminUsersDashboard() {
   const handleTransferWorkspace = async (
     userId: string,
     sourceWorkspaceId: string,
+    targetWorkspaceId: string,
     includeData: boolean,
   ) => {
     setIsSaving(true);
     try {
-      await transferAdminUserWorkspace(userId, sourceWorkspaceId, includeData);
+      await transferAdminUserWorkspace(userId, sourceWorkspaceId, targetWorkspaceId, includeData);
       toast.success(includeData ? 'Workspace and data transferred.' : 'User moved to your workspace.');
       setEditingUser(null);
       await loadUsers();
@@ -270,6 +271,7 @@ export function AdminUsersDashboard() {
         user={editingUser}
         isSelf={editingUser?.id === currentUser.id}
         onSubmit={handleUpdate}
+        workspaceOptions={workspaceOptions}
         currentWorkspaceId={currentUser.workspaceId}
         onTransferWorkspace={handleTransferWorkspace}
         isSubmitting={isSaving}

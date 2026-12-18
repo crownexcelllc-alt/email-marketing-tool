@@ -13,7 +13,6 @@ import { WorkspaceRole } from '../workspaces/constants/workspace-role.enum';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { CreateAdminUserDto } from './dto/create-admin-user.dto';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
-import { AuthUser } from '../../common/types/auth-user.type';
 import {
   AdminUserResponse,
   AdminUserWorkspaceSummary,
@@ -53,18 +52,10 @@ export class AdminUsersService {
   async transferUserWorkspace(
     userId: string,
     sourceWorkspaceId: string,
+    targetWorkspaceId: string,
     includeData: boolean,
-    actingAdmin: AuthUser,
   ): Promise<void> {
-    if (!actingAdmin.workspaceId) {
-      throw new AppException(
-        HttpStatus.BAD_REQUEST,
-        'ADMIN_WORKSPACE_REQUIRED',
-        'Set a default workspace on your Super Admin account before transferring data.',
-      );
-    }
-
-    if (sourceWorkspaceId === actingAdmin.workspaceId) {
+    if (sourceWorkspaceId === targetWorkspaceId) {
       throw new AppException(
         HttpStatus.BAD_REQUEST,
         'WORKSPACE_TRANSFER_SAME_TARGET',
@@ -74,7 +65,7 @@ export class AdminUsersService {
 
     const [source, target, user] = await Promise.all([
       this.workspacesService.findById(sourceWorkspaceId),
-      this.workspacesService.findById(actingAdmin.workspaceId),
+      this.workspacesService.findById(targetWorkspaceId),
       this.usersService.findById(userId),
     ]);
     if (!source || !target) {
@@ -85,7 +76,7 @@ export class AdminUsersService {
     }
 
     const sourceObjectId = new Types.ObjectId(sourceWorkspaceId);
-    const targetObjectId = new Types.ObjectId(actingAdmin.workspaceId);
+    const targetObjectId = new Types.ObjectId(targetWorkspaceId);
     const sourceMembers = source.members ?? [];
     if (!sourceMembers.some((member) => member.userId.toString() === userId)) {
       throw new AppException(

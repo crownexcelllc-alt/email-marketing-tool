@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { ALL_PERMISSIONS_WILDCARD, PERMISSION_OPTIONS } from '@/lib/constants/permissions';
 import type {
   AdminUser,
+  AdminWorkspaceOption,
   UpdateAdminUserInput,
 } from '@/lib/types/admin';
 
@@ -24,10 +25,12 @@ interface EditAdminUserDialogProps {
   user: AdminUser | null;
   isSelf: boolean;
   onSubmit: (userId: string, input: UpdateAdminUserInput) => Promise<void>;
+  workspaceOptions: AdminWorkspaceOption[];
   currentWorkspaceId?: string;
   onTransferWorkspace: (
     userId: string,
     sourceWorkspaceId: string,
+    targetWorkspaceId: string,
     includeData: boolean,
   ) => Promise<void>;
   isSubmitting: boolean;
@@ -39,6 +42,7 @@ export function EditAdminUserDialog({
   user,
   isSelf,
   onSubmit,
+  workspaceOptions,
   currentWorkspaceId,
   onTransferWorkspace,
   isSubmitting,
@@ -53,6 +57,7 @@ export function EditAdminUserDialog({
     user?.workspaces.find((workspace) => workspace.workspaceId !== currentWorkspaceId)
       ?.workspaceId ?? '',
   );
+  const [targetWorkspaceId, setTargetWorkspaceId] = useState(currentWorkspaceId ?? '');
   const [includeData, setIncludeData] = useState(false);
 
   const togglePermission = (value: string) => {
@@ -75,9 +80,7 @@ export function EditAdminUserDialog({
 
   if (!user) return null;
 
-  const sourceWorkspaces = user.workspaces.filter(
-    (workspace) => workspace.workspaceId !== currentWorkspaceId,
-  );
+  const sourceWorkspaces = user.workspaces;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -145,9 +148,9 @@ export function EditAdminUserDialog({
           ) : null}
 
           <div className="space-y-2 rounded-lg border border-amber-900/60 bg-amber-950/20 p-3">
-            <Label htmlFor="transfer-workspace">Move workspace data into my workspace</Label>
+              <Label htmlFor="transfer-workspace">Move user to another workspace</Label>
             <p className="text-xs text-amber-200/70">
-              Choose whether to move only this user or the source workspace data too.
+                Choose the source and destination. You can also bring the source workspace data.
             </p>
             <div className="flex gap-2">
               <select
@@ -155,7 +158,7 @@ export function EditAdminUserDialog({
                 className="h-10 min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
                 value={sourceWorkspaceId}
                 onChange={(event) => setSourceWorkspaceId(event.target.value)}
-                disabled={isSubmitting || sourceWorkspaces.length === 0 || !currentWorkspaceId}
+                disabled={isSubmitting || sourceWorkspaces.length === 0}
               >
                 <option value="">Select source workspace</option>
                 {sourceWorkspaces.map((workspace) => (
@@ -164,17 +167,36 @@ export function EditAdminUserDialog({
                   </option>
                 ))}
               </select>
+              <select
+                aria-label="Target workspace"
+                className="h-10 min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
+                value={targetWorkspaceId}
+                onChange={(event) => setTargetWorkspaceId(event.target.value)}
+                disabled={isSubmitting || workspaceOptions.length === 0}
+              >
+                <option value="">Move to workspace</option>
+                {workspaceOptions.map((workspace) => (
+                  <option key={workspace.id} value={workspace.id}>
+                    {workspace.name}
+                  </option>
+                ))}
+              </select>
               <Button
                 type="button"
                 variant="outline"
                 className="shrink-0 border-amber-700 text-amber-200 hover:bg-amber-950/50"
-                disabled={isSubmitting || !sourceWorkspaceId || !currentWorkspaceId}
+                disabled={
+                  isSubmitting ||
+                  !sourceWorkspaceId ||
+                  !targetWorkspaceId ||
+                  sourceWorkspaceId === targetWorkspaceId
+                }
                 onClick={() => {
                   const message = includeData
-                    ? 'Move this user and all data and members from the source workspace into your active workspace?'
-                    : 'Move this user to your active workspace and leave the source workspace data where it is?';
+                    ? 'Move this user and all data and members from the source workspace into the selected workspace?'
+                    : 'Move this user to the selected workspace and leave the source workspace data where it is?';
                   if (window.confirm(message)) {
-                    void onTransferWorkspace(user.id, sourceWorkspaceId, includeData);
+                    void onTransferWorkspace(user.id, sourceWorkspaceId, targetWorkspaceId, includeData);
                   }
                 }}
               >
