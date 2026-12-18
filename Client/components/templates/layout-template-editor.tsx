@@ -2526,6 +2526,35 @@ export function LayoutTemplateEditor({
     }
   };
 
+  const applyHtmlStyles = (component: GrapesComponentModel, updates: Record<string, string>) => {
+    const currentStyle = { ...(component.getStyle?.() ?? {}) };
+    Object.entries(updates).forEach(([property, value]) => {
+      if (!value.trim()) {
+        delete currentStyle[property];
+      } else {
+        currentStyle[property] = value;
+      }
+    });
+
+    try {
+      component.setStyle(currentStyle);
+    } catch {
+      // The selected component can be detached while editing quickly.
+    }
+
+    // Keep the iframe canvas in sync while GrapesJS refreshes its generated CSS.
+    const element = component.getEl?.();
+    if (element?.style) {
+      Object.entries(updates).forEach(([property, value]) => {
+        if (value.trim()) {
+          element.style.setProperty(property, value);
+        } else {
+          element.style.removeProperty(property);
+        }
+      });
+    }
+  };
+
   const updateSelectedAttributes = (updates: Record<string, string>, removeKeys: string[] = []) => {
     if (!selectedComponent || !isHtmlMode) {
       patchComponentAttributes(selectedComponent, updates, removeKeys);
@@ -2564,20 +2593,33 @@ export function LayoutTemplateEditor({
       }
     });
 
-    const currentStyle = { ...(selectedComponent.getStyle?.() ?? {}) };
-    Object.entries(styleUpdates).forEach(([key, value]) => {
-      if (!value.trim()) delete currentStyle[key];
-      else currentStyle[key] = value;
-    });
-    try {
-      selectedComponent.setStyle(currentStyle);
-    } catch {
-      // The selected component can be detached during a fast drag operation.
-    }
+    applyHtmlStyles(selectedComponent, styleUpdates);
     const styleAttributeNames = Object.keys(updates).filter(
       (key) => key === 'align' || key === 'background-url' || styleProperties.has(key),
     );
     patchComponentAttributes(selectedComponent, attributeUpdates, [...removeKeys, ...styleAttributeNames]);
+  };
+
+  const updateSelectedImageAlignment = (alignment: string) => {
+    if (!selectedComponent) {
+      return;
+    }
+
+    if (!isHtmlMode) {
+      updateSelectedAttributes({ align: alignment });
+      return;
+    }
+
+    const horizontalMargins =
+      alignment === 'left'
+        ? { 'margin-left': '0', 'margin-right': 'auto' }
+        : alignment === 'right'
+          ? { 'margin-left': 'auto', 'margin-right': '0' }
+          : { 'margin-left': 'auto', 'margin-right': 'auto' };
+
+    // Image alignment is controlled by its margins; text-align on an img has no effect.
+    patchComponentAttributes(selectedComponent, { align: alignment });
+    applyHtmlStyles(selectedComponent, { display: 'block', ...horizontalMargins });
   };
 
   const updateSelectedLinkAttribute = (
@@ -2780,6 +2822,10 @@ export function LayoutTemplateEditor({
 
   const updateSelectedStyle = (updates: Record<string, string>) => {
     if (!selectedComponent) {
+      return;
+    }
+    if (isHtmlMode) {
+      applyHtmlStyles(selectedComponent, updates);
       return;
     }
     const current = selectedComponent.getStyle?.() ?? {};
@@ -4334,7 +4380,7 @@ export function LayoutTemplateEditor({
                           <select
                             className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm text-slate-900 outline-none focus:border-[#0b6886]"
                             value={selectedImageAlign}
-                            onChange={(event) => updateSelectedAttributes({ align: event.target.value })}
+                            onChange={(event) => updateSelectedImageAlignment(event.target.value)}
                           >
                             <option value="left">Left</option>
                             <option value="center">Center</option>
