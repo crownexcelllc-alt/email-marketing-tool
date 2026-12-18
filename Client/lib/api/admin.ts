@@ -3,6 +3,7 @@ import type {
   AdminUser,
   AdminWorkspaceOption,
   CreateAdminUserInput,
+  WorkspaceRole,
   UpdateAdminUserInput,
 } from '@/lib/types/admin';
 
@@ -25,15 +26,33 @@ export async function transferAdminUserWorkspace(
   userId: string,
   sourceWorkspaceId: string,
   targetWorkspaceId: string,
+  targetRole: WorkspaceRole,
   includeData: boolean,
 ): Promise<void> {
   await apiRequest<
     { status: string },
-    { sourceWorkspaceId: string; targetWorkspaceId: string; includeData: boolean }
+    {
+      sourceWorkspaceId: string;
+      targetWorkspaceId: string;
+      targetRole: WorkspaceRole;
+      includeData: boolean;
+    }
   >({
     method: 'POST',
     url: `/admin/users/${userId}/transfer-workspace`,
-    data: { sourceWorkspaceId, targetWorkspaceId, includeData },
+    data: { sourceWorkspaceId, targetWorkspaceId, targetRole, includeData },
+  });
+}
+
+export async function updateAdminUserWorkspaceRole(
+  userId: string,
+  workspaceId: string,
+  role: WorkspaceRole,
+): Promise<void> {
+  await apiRequest<{ status: string }, { role: WorkspaceRole }>({
+    method: 'PATCH',
+    url: '/admin/users/' + userId + '/workspaces/' + workspaceId + '/role',
+    data: { role },
   });
 }
 

@@ -14,6 +14,7 @@ import {
   createAdminUser,
   deleteAdminWorkspace,
   transferAdminUserWorkspace,
+  updateAdminUserWorkspaceRole,
   deleteAdminUser,
   listAdminUsers,
   listAdminWorkspaceOptions,
@@ -28,6 +29,7 @@ import type {
   AdminWorkspaceOption,
   CreateAdminUserInput,
   UpdateAdminUserInput,
+  WorkspaceRole,
 } from '@/lib/types/admin';
 
 function getErrorMessage(error: unknown): string {
@@ -123,14 +125,53 @@ export function AdminUsersDashboard() {
     userId: string,
     sourceWorkspaceId: string,
     targetWorkspaceId: string,
+    targetRole: WorkspaceRole,
     includeData: boolean,
   ) => {
     setIsSaving(true);
     try {
-      await transferAdminUserWorkspace(userId, sourceWorkspaceId, targetWorkspaceId, includeData);
-      toast.success(includeData ? 'Workspace and data transferred.' : 'User moved to your workspace.');
+      await transferAdminUserWorkspace(
+        userId,
+        sourceWorkspaceId,
+        targetWorkspaceId,
+        targetRole,
+        includeData,
+      );
+      const targetName = workspaceOptions.find((workspace) => workspace.id === targetWorkspaceId)?.name;
+      toast.success(
+        includeData
+          ? 'Workspace and data transferred.'
+          : 'User moved to ' + (targetName ?? 'the selected workspace') + '.',
+      );
       setEditingUser(null);
       await loadUsers();
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleUpdateWorkspaceRole = async (
+    userId: string,
+    workspaceId: string,
+    role: WorkspaceRole,
+  ) => {
+    setIsSaving(true);
+    try {
+      await updateAdminUserWorkspaceRole(userId, workspaceId, role);
+      toast.success('Workspace role updated.');
+      await loadUsers();
+      setEditingUser((current) =>
+        current?.id !== userId
+          ? current
+          : {
+              ...current,
+              workspaces: current.workspaces.map((workspace) =>
+                workspace.workspaceId === workspaceId ? { ...workspace, role } : workspace,
+              ),
+            },
+      );
     } catch (error: unknown) {
       toast.error(getErrorMessage(error));
     } finally {
@@ -274,6 +315,7 @@ export function AdminUsersDashboard() {
         workspaceOptions={workspaceOptions}
         currentWorkspaceId={currentUser.workspaceId}
         onTransferWorkspace={handleTransferWorkspace}
+        onUpdateWorkspaceRole={handleUpdateWorkspaceRole}
         isSubmitting={isSaving}
       />
 

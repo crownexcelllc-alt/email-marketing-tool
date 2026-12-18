@@ -19,8 +19,10 @@ import { CreateAdminUserDto } from './dto/create-admin-user.dto';
 import { ResetAdminUserPasswordDto } from './dto/reset-admin-user-password.dto';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
 import { TransferUserWorkspaceDto } from './dto/transfer-user-workspace.dto';
+import { UpdateAdminUserWorkspaceRoleDto } from './dto/update-admin-user-workspace-role.dto';
 import { SuperAdminGuard } from './guards/super-admin.guard';
 import { AdminUserResponse, AdminWorkspaceOption } from './types/admin-user.response';
+import { WorkspaceRole } from '../workspaces/constants/workspace-role.enum';
 
 /**
  * Platform-level Super Admin panel: create/manage every user account and
@@ -75,9 +77,21 @@ export class AdminUsersController {
         id,
         dto.sourceWorkspaceId,
         dto.targetWorkspaceId,
+        dto.targetRole ?? WorkspaceRole.MEMBER,
         dto.includeData ?? false,
       )
       .then(() => ({ status: 'TRANSFERRED' }));
+  }
+
+  @Patch(':id/workspaces/:workspaceId/role')
+  updateWorkspaceRole(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Param('workspaceId', ParseObjectIdPipe) workspaceId: string,
+    @Body() dto: UpdateAdminUserWorkspaceRoleDto,
+  ): Promise<{ status: string }> {
+    return this.adminUsersService
+      .updateUserWorkspaceRole(id, workspaceId, dto.role)
+      .then(() => ({ status: 'ROLE_UPDATED' }));
   }
 
   @Post(':id/reset-password')

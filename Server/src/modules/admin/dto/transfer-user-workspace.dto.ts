@@ -1,4 +1,5 @@
-import { IsBoolean, IsMongoId, IsOptional } from 'class-validator';
+import { IsBoolean, IsEnum, IsMongoId, IsOptional } from 'class-validator';
+import { WorkspaceRole } from '../../workspaces/constants/workspace-role.enum';
 
 export class TransferUserWorkspaceDto {
   @IsMongoId()
@@ -6,6 +7,10 @@ export class TransferUserWorkspaceDto {
 
   @IsMongoId()
   readonly targetWorkspaceId!: string;
+
+  @IsOptional()
+  @IsEnum(WorkspaceRole)
+  readonly targetRole?: WorkspaceRole;
 
   @IsOptional()
   @IsBoolean()

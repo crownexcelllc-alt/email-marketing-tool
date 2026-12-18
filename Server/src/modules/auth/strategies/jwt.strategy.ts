@@ -41,20 +41,25 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     let workspaceId = payload.workspaceId;
-    let roles = payload.roles;
+    let membership = workspaceId
+      ? user.workspaces?.find(
+          (workspaceRole) => workspaceRole.workspaceId.toString() === workspaceId,
+        )
+      : undefined;
 
-    if (!workspaceId) {
-      workspaceId =
-        user.defaultWorkspaceId?.toString() ?? user.workspaces?.[0]?.workspaceId?.toString();
+    // Role and workspace claims in the JWT may be stale after a Super Admin
+    // transfers a user or changes their role. Use the current membership and
+    // fall back to the current default workspace when the claimed one was removed.
+    if (!membership) {
+      const defaultWorkspaceId = user.defaultWorkspaceId?.toString();
+      membership =
+        user.workspaces?.find(
+          (workspaceRole) => workspaceRole.workspaceId.toString() === defaultWorkspaceId,
+        ) ?? user.workspaces?.[0];
+      workspaceId = membership?.workspaceId.toString();
     }
 
-    if (workspaceId && user.workspaces?.length) {
-      const membership = user.workspaces.find(
-        (workspaceRole) => workspaceRole.workspaceId.toString() === workspaceId,
-      );
-
-      roles = membership ? [membership.role] : roles;
-    }
+    const roles = membership ? [membership.role] : [];
 
     return {
       sub: payload.sub,

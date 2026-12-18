@@ -17,6 +17,7 @@ import type {
   AdminUser,
   AdminWorkspaceOption,
   UpdateAdminUserInput,
+  WorkspaceRole,
 } from '@/lib/types/admin';
 
 interface EditAdminUserDialogProps {
@@ -31,7 +32,13 @@ interface EditAdminUserDialogProps {
     userId: string,
     sourceWorkspaceId: string,
     targetWorkspaceId: string,
+    targetRole: WorkspaceRole,
     includeData: boolean,
+  ) => Promise<void>;
+  onUpdateWorkspaceRole: (
+    userId: string,
+    workspaceId: string,
+    role: WorkspaceRole,
   ) => Promise<void>;
   isSubmitting: boolean;
 }
@@ -45,6 +52,7 @@ export function EditAdminUserDialog({
   workspaceOptions,
   currentWorkspaceId,
   onTransferWorkspace,
+  onUpdateWorkspaceRole,
   isSubmitting,
 }: EditAdminUserDialogProps) {
   const [fullName, setFullName] = useState(user?.fullName ?? '');
@@ -58,7 +66,13 @@ export function EditAdminUserDialog({
       ?.workspaceId ?? '',
   );
   const [targetWorkspaceId, setTargetWorkspaceId] = useState(currentWorkspaceId ?? '');
+  const [targetRole, setTargetRole] = useState<WorkspaceRole>('member');
   const [includeData, setIncludeData] = useState(false);
+  const [workspaceRoles, setWorkspaceRoles] = useState<Record<string, WorkspaceRole>>(() =>
+    Object.fromEntries(
+      (user?.workspaces ?? []).map((workspace) => [workspace.workspaceId, workspace.role]),
+    ),
+  );
 
   const togglePermission = (value: string) => {
     setPermissions((prev) =>
@@ -147,44 +161,139 @@ export function EditAdminUserDialog({
             </div>
           ) : null}
 
-          <div className="space-y-2 rounded-lg border border-amber-900/60 bg-amber-950/20 p-3">
-              <Label htmlFor="transfer-workspace">Move user to another workspace</Label>
-            <p className="text-xs text-amber-200/70">
-                Choose the source and destination. You can also bring the source workspace data.
-            </p>
-            <div className="flex gap-2">
-              <select
-                id="transfer-workspace"
-                className="h-10 min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
-                value={sourceWorkspaceId}
-                onChange={(event) => setSourceWorkspaceId(event.target.value)}
-                disabled={isSubmitting || sourceWorkspaces.length === 0}
-              >
-                <option value="">Select source workspace</option>
+          <section className="space-y-3 rounded-lg border border-border bg-muted/50 p-3">
+            <div className="space-y-1">
+              <h3 className="text-sm font-medium text-foreground">Workspace roles</h3>
+              <p className="text-xs text-muted-foreground">
+                Change this user’s access level in any workspace they already belong to.
+              </p>
+            </div>
+            {sourceWorkspaces.length === 0 ? (
+              <p className="text-sm text-muted-foreground">This user has no workspace memberships.</p>
+            ) : (
+              <div className="space-y-2">
                 {sourceWorkspaces.map((workspace) => (
-                  <option key={workspace.workspaceId} value={workspace.workspaceId}>
-                    {workspace.workspaceName}
-                  </option>
+                  <div
+                    key={workspace.workspaceId}
+                    className="flex flex-col gap-2 rounded-md border border-border bg-background p-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {workspace.workspaceName}
+                      </p>
+                      <p className="text-xs text-muted-foreground">Current role: {workspace.role}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        aria-label={'Role for ' + workspace.workspaceName}
+                        className="h-9 min-w-28 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                        value={workspaceRoles[workspace.workspaceId] ?? workspace.role}
+                        onChange={(event) =>
+                          setWorkspaceRoles((roles) => ({
+                            ...roles,
+                            [workspace.workspaceId]: event.target.value as WorkspaceRole,
+                          }))
+                        }
+                        disabled={isSubmitting}
+                      >
+                        <option value="member">Member</option>
+                        <option value="admin">Admin</option>
+                        <option value="owner">Owner</option>
+                      </select>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={
+                          isSubmitting ||
+                          workspaceRoles[workspace.workspaceId] === undefined ||
+                          workspaceRoles[workspace.workspaceId] === workspace.role
+                        }
+                        onClick={() =>
+                          void onUpdateWorkspaceRole(
+                            user.id,
+                            workspace.workspaceId,
+                            workspaceRoles[workspace.workspaceId] ?? workspace.role,
+                          )
+                        }
+                      >
+                        Update role
+                      </Button>
+                    </div>
+                  </div>
                 ))}
-              </select>
-              <select
-                aria-label="Target workspace"
-                className="h-10 min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
-                value={targetWorkspaceId}
-                onChange={(event) => setTargetWorkspaceId(event.target.value)}
-                disabled={isSubmitting || workspaceOptions.length === 0}
-              >
-                <option value="">Move to workspace</option>
-                {workspaceOptions.map((workspace) => (
-                  <option key={workspace.id} value={workspace.id}>
-                    {workspace.name}
-                  </option>
-                ))}
-              </select>
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-3 rounded-lg border border-border bg-muted/50 p-3">
+            <div className="space-y-1">
+              <h3 className="text-sm font-medium text-foreground">Move user to another workspace</h3>
+              <p className="text-xs text-muted-foreground">
+                Choose the source, destination, and the user’s role in the destination.
+              </p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="transfer-workspace" className="text-xs text-muted-foreground">
+                  From
+                </Label>
+                <select
+                  id="transfer-workspace"
+                  className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                  value={sourceWorkspaceId}
+                  onChange={(event) => setSourceWorkspaceId(event.target.value)}
+                  disabled={isSubmitting || sourceWorkspaces.length === 0}
+                >
+                  <option value="">Select source workspace</option>
+                  {sourceWorkspaces.map((workspace) => (
+                    <option key={workspace.workspaceId} value={workspace.workspaceId}>
+                      {workspace.workspaceName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="target-workspace" className="text-xs text-muted-foreground">
+                  To
+                </Label>
+                <select
+                  id="target-workspace"
+                  className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                  value={targetWorkspaceId}
+                  onChange={(event) => setTargetWorkspaceId(event.target.value)}
+                  disabled={isSubmitting || workspaceOptions.length === 0}
+                >
+                  <option value="">Select destination workspace</option>
+                  {workspaceOptions.map((workspace) => (
+                    <option key={workspace.id} value={workspace.id}>
+                      {workspace.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="target-role" className="text-xs text-muted-foreground">
+                  User’s role in destination
+                </Label>
+                <select
+                  id="target-role"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                  value={targetRole}
+                  onChange={(event) => setTargetRole(event.target.value as WorkspaceRole)}
+                  disabled={isSubmitting}
+                >
+                  <option value="member">Member</option>
+                  <option value="admin">Admin</option>
+                  <option value="owner">Owner</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end">
               <Button
                 type="button"
                 variant="outline"
-                className="shrink-0 border-amber-700 text-amber-200 hover:bg-amber-950/50"
+                className="border-border bg-background text-foreground hover:bg-accent"
                 disabled={
                   isSubmitting ||
                   !sourceWorkspaceId ||
@@ -193,20 +302,26 @@ export function EditAdminUserDialog({
                 }
                 onClick={() => {
                   const message = includeData
-                    ? 'Move this user and all data and members from the source workspace into the selected workspace?'
+                    ? 'Move this user and all data and members from the source workspace into the selected workspace? The selected role will apply to this user.'
                     : 'Move this user to the selected workspace and leave the source workspace data where it is?';
                   if (window.confirm(message)) {
-                    void onTransferWorkspace(user.id, sourceWorkspaceId, targetWorkspaceId, includeData);
+                    void onTransferWorkspace(
+                      user.id,
+                      sourceWorkspaceId,
+                      targetWorkspaceId,
+                      targetRole,
+                      includeData,
+                    );
                   }
                 }}
               >
                 Transfer
               </Button>
             </div>
-            <label className="flex cursor-pointer items-start gap-2 text-xs text-zinc-300">
+            <label className="flex cursor-pointer items-start gap-2 text-xs text-foreground">
               <input
                 type="checkbox"
-                className="mt-0.5 h-4 w-4 rounded border-zinc-700 accent-amber-600"
+                className="mt-0.5 h-4 w-4 rounded border-zinc-700 accent-sky-600"
                 checked={includeData}
                 onChange={(event) => setIncludeData(event.target.checked)}
                 disabled={isSubmitting}
@@ -214,9 +329,9 @@ export function EditAdminUserDialog({
               <span>Also move all records and members from this source workspace.</span>
             </label>
             {sourceWorkspaces.length === 0 ? (
-              <p className="text-xs text-zinc-500">This user has no other workspace to transfer.</p>
+              <p className="text-xs text-muted-foreground">This user has no workspace to transfer.</p>
             ) : null}
-          </div>
+          </section>
 
           <label
             className={`flex items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 ${isSelf ? 'opacity-50' : 'cursor-pointer'}`}

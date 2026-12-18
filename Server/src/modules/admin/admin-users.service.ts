@@ -49,10 +49,92 @@ export class AdminUsersService {
     await this.workspacesService.deleteIfEmpty(workspaceId);
   }
 
+  async updateUserWorkspaceRole(
+    userId: string,
+    workspaceId: string,
+    role: WorkspaceRole,
+  ): Promise<void> {
+    const [user, workspace] = await Promise.all([
+      this.usersService.findById(userId),
+      this.workspacesService.findById(workspaceId),
+    ]);
+    if (!user) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'USER_NOT_FOUND', 'User not found');
+    }
+    if (!workspace) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
+    }
+
+    const userHasMembership = user.workspaces.some(
+      (membership) => membership.workspaceId.toString() === workspaceId,
+    );
+    const workspaceHasMember = workspace.members.some(
+      (member) => member.userId.toString() === userId,
+    );
+    if (!userHasMembership || !workspaceHasMember) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'WORKSPACE_MEMBERSHIP_NOT_FOUND',
+        'The user must be a member of the selected workspace before changing their role.',
+      );
+    }
+
+    const userObjectId = new Types.ObjectId(userId);
+    const workspaceObjectId = new Types.ObjectId(workspaceId);
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const userUpdate = await this.connection
+          .collection('users')
+          .updateOne(
+            { _id: userObjectId, 'workspaces.workspaceId': workspaceObjectId },
+            { $set: { 'workspaces.$.role': role } },
+            { session },
+          );
+        const workspaceUpdate = await this.connection
+          .collection('workspaces')
+          .updateOne(
+            { _id: workspaceObjectId, 'members.userId': userObjectId },
+            { $set: { 'members.$.role': role } },
+            { session },
+          );
+
+        if (userUpdate.matchedCount !== 1 || workspaceUpdate.matchedCount !== 1) {
+          throw new AppException(
+            HttpStatus.CONFLICT,
+            'WORKSPACE_ROLE_UPDATE_FAILED',
+            'The user workspace role could not be updated.',
+          );
+        }
+      });
+
+      const [updatedUser, updatedWorkspace] = await Promise.all([
+        this.usersService.findById(userId),
+        this.workspacesService.findById(workspaceId),
+      ]);
+      const updatedUserRole = updatedUser?.workspaces.find(
+        (membership) => membership.workspaceId.toString() === workspaceId,
+      )?.role;
+      const updatedWorkspaceRole = updatedWorkspace?.members.find(
+        (member) => member.userId.toString() === userId,
+      )?.role;
+      if (updatedUserRole !== role || updatedWorkspaceRole !== role) {
+        throw new AppException(
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          'WORKSPACE_ROLE_UPDATE_NOT_VERIFIED',
+          'The workspace role update could not be verified.',
+        );
+      }
+    } finally {
+      await session.endSession();
+    }
+  }
+
   async transferUserWorkspace(
     userId: string,
     sourceWorkspaceId: string,
     targetWorkspaceId: string,
+    targetRole: WorkspaceRole,
     includeData: boolean,
   ): Promise<void> {
     if (sourceWorkspaceId === targetWorkspaceId) {
@@ -133,6 +215,7 @@ export class AdminUsersService {
 
         for (const member of membersToMove) {
           const memberId = member.userId;
+          const role = memberId.toString() === userId ? targetRole : member.role;
           const userUpdate = await db.collection('users').updateOne(
             { _id: memberId },
             {
@@ -154,7 +237,7 @@ export class AdminUsersService {
             .collection('users')
             .updateOne(
               { _id: memberId },
-              { $addToSet: { workspaces: { workspaceId: targetObjectId, role: member.role } } },
+              { $addToSet: { workspaces: { workspaceId: targetObjectId, role } } },
               { session },
             );
           await db
@@ -175,7 +258,7 @@ export class AdminUsersService {
             .collection('workspaces')
             .updateOne(
               { _id: targetObjectId },
-              { $addToSet: { members: { userId: memberId, role: member.role } } },
+              { $addToSet: { members: { userId: memberId, role } } },
               { session },
             );
         }
@@ -189,16 +272,29 @@ export class AdminUsersService {
       const userHasTarget = updatedUser?.workspaces.some(
         (membership) => membership.workspaceId.toString() === targetWorkspaceId,
       );
+      const targetUserRole = updatedUser?.workspaces.find(
+        (membership) => membership.workspaceId.toString() === targetWorkspaceId,
+      )?.role;
       const userHasSource = updatedUser?.workspaces.some(
         (membership) => membership.workspaceId.toString() === sourceWorkspaceId,
       );
       const targetHasUser = updatedTarget?.members.some(
         (member) => member.userId.toString() === userId,
       );
+      const targetMemberRole = updatedTarget?.members.find(
+        (member) => member.userId.toString() === userId,
+      )?.role;
       const sourceHasUser = updatedSource?.members.some(
         (member) => member.userId.toString() === userId,
       );
-      if (!userHasTarget || userHasSource || !targetHasUser || sourceHasUser) {
+      if (
+        !userHasTarget ||
+        targetUserRole !== targetRole ||
+        userHasSource ||
+        !targetHasUser ||
+        targetMemberRole !== targetRole ||
+        sourceHasUser
+      ) {
         throw new AppException(
           HttpStatus.INTERNAL_SERVER_ERROR,
           'WORKSPACE_TRANSFER_NOT_VERIFIED',
