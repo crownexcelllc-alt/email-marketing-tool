@@ -133,7 +133,7 @@ export class AdminUsersService {
 
         for (const member of membersToMove) {
           const memberId = member.userId;
-          await db.collection('users').updateOne(
+          const userUpdate = await db.collection('users').updateOne(
             { _id: memberId },
             {
               $pull: {
@@ -143,6 +143,13 @@ export class AdminUsersService {
             } as any,
             { session },
           );
+          if (userUpdate.matchedCount !== 1 || userUpdate.modifiedCount !== 1) {
+            throw new AppException(
+              HttpStatus.CONFLICT,
+              'USER_WORKSPACE_TRANSFER_NOT_APPLIED',
+              'The user workspace membership could not be updated.',
+            );
+          }
           await db
             .collection('users')
             .updateOne(
@@ -173,6 +180,31 @@ export class AdminUsersService {
             );
         }
       });
+
+      const [updatedUser, updatedSource, updatedTarget] = await Promise.all([
+        this.usersService.findById(userId),
+        this.workspacesService.findById(sourceWorkspaceId),
+        this.workspacesService.findById(targetWorkspaceId),
+      ]);
+      const userHasTarget = updatedUser?.workspaces.some(
+        (membership) => membership.workspaceId.toString() === targetWorkspaceId,
+      );
+      const userHasSource = updatedUser?.workspaces.some(
+        (membership) => membership.workspaceId.toString() === sourceWorkspaceId,
+      );
+      const targetHasUser = updatedTarget?.members.some(
+        (member) => member.userId.toString() === userId,
+      );
+      const sourceHasUser = updatedSource?.members.some(
+        (member) => member.userId.toString() === userId,
+      );
+      if (!userHasTarget || userHasSource || !targetHasUser || sourceHasUser) {
+        throw new AppException(
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          'WORKSPACE_TRANSFER_NOT_VERIFIED',
+          'The transfer could not be verified. Refresh the user and workspace records before retrying.',
+        );
+      }
     } catch (error: unknown) {
       if (error instanceof AppException) throw error;
       if ((error as { code?: number })?.code === 11000) {
