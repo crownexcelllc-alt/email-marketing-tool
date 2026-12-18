@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   createAdminUser,
   deleteAdminWorkspace,
+  transferAdminUserWorkspace,
   deleteAdminUser,
   listAdminUsers,
   listAdminWorkspaceOptions,
@@ -109,6 +110,24 @@ export function AdminUsersDashboard() {
     try {
       await updateAdminUser(userId, input);
       toast.success('User updated.');
+      setEditingUser(null);
+      await loadUsers();
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleTransferWorkspace = async (
+    userId: string,
+    sourceWorkspaceId: string,
+    includeData: boolean,
+  ) => {
+    setIsSaving(true);
+    try {
+      await transferAdminUserWorkspace(userId, sourceWorkspaceId, includeData);
+      toast.success(includeData ? 'Workspace and data transferred.' : 'User moved to your workspace.');
       setEditingUser(null);
       await loadUsers();
     } catch (error: unknown) {
@@ -251,6 +270,8 @@ export function AdminUsersDashboard() {
         user={editingUser}
         isSelf={editingUser?.id === currentUser.id}
         onSubmit={handleUpdate}
+        currentWorkspaceId={currentUser.workspaceId}
+        onTransferWorkspace={handleTransferWorkspace}
         isSubmitting={isSaving}
       />
 

@@ -18,6 +18,7 @@ import { AdminUsersService } from './admin-users.service';
 import { CreateAdminUserDto } from './dto/create-admin-user.dto';
 import { ResetAdminUserPasswordDto } from './dto/reset-admin-user-password.dto';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
+import { TransferUserWorkspaceDto } from './dto/transfer-user-workspace.dto';
 import { SuperAdminGuard } from './guards/super-admin.guard';
 import { AdminUserResponse, AdminWorkspaceOption } from './types/admin-user.response';
 
@@ -61,6 +62,18 @@ export class AdminUsersController {
     @CurrentUser() authUser: AuthUser,
   ): Promise<AdminUserResponse> {
     return this.adminUsersService.updateUser(id, dto, authUser.sub);
+  }
+
+  @Post(':id/transfer-workspace')
+  @HttpCode(HttpStatus.OK)
+  transferWorkspace(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Body() dto: TransferUserWorkspaceDto,
+    @CurrentUser() authUser: AuthUser,
+  ): Promise<{ status: string }> {
+    return this.adminUsersService
+      .transferUserWorkspace(id, dto.sourceWorkspaceId, dto.includeData ?? false, authUser)
+      .then(() => ({ status: 'TRANSFERRED' }));
   }
 
   @Post(':id/reset-password')

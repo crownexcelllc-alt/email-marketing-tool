@@ -1,4 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import { Connection, Types } from 'mongoose';
 import { hash } from 'bcryptjs';
 import { AppException } from '../../common/exceptions/app.exception';
 import {
@@ -11,6 +13,7 @@ import { WorkspaceRole } from '../workspaces/constants/workspace-role.enum';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { CreateAdminUserDto } from './dto/create-admin-user.dto';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
+import { AuthUser } from '../../common/types/auth-user.type';
 import {
   AdminUserResponse,
   AdminUserWorkspaceSummary,
@@ -24,6 +27,7 @@ export class AdminUsersService {
   constructor(
     private readonly usersService: UsersService,
     private readonly workspacesService: WorkspacesService,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
 
   async listUsers(): Promise<AdminUserResponse[]> {
@@ -44,6 +48,157 @@ export class AdminUsersService {
 
   async deleteWorkspace(workspaceId: string): Promise<void> {
     await this.workspacesService.deleteIfEmpty(workspaceId);
+  }
+
+  async transferUserWorkspace(
+    userId: string,
+    sourceWorkspaceId: string,
+    includeData: boolean,
+    actingAdmin: AuthUser,
+  ): Promise<void> {
+    if (!actingAdmin.workspaceId) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'ADMIN_WORKSPACE_REQUIRED',
+        'Set a default workspace on your Super Admin account before transferring data.',
+      );
+    }
+
+    if (sourceWorkspaceId === actingAdmin.workspaceId) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'WORKSPACE_TRANSFER_SAME_TARGET',
+        'The source and target workspaces are the same.',
+      );
+    }
+
+    const [source, target, user] = await Promise.all([
+      this.workspacesService.findById(sourceWorkspaceId),
+      this.workspacesService.findById(actingAdmin.workspaceId),
+      this.usersService.findById(userId),
+    ]);
+    if (!source || !target) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
+    }
+    if (!user) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'USER_NOT_FOUND', 'User not found');
+    }
+
+    const sourceObjectId = new Types.ObjectId(sourceWorkspaceId);
+    const targetObjectId = new Types.ObjectId(actingAdmin.workspaceId);
+    const sourceMembers = source.members ?? [];
+    if (!sourceMembers.some((member) => member.userId.toString() === userId)) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'USER_NOT_IN_SOURCE_WORKSPACE',
+        'The selected user is not a member of the selected workspace.',
+      );
+    }
+
+    const session = await this.connection.startSession();
+    try {
+      const db = this.connection.db;
+      if (!db) {
+        throw new AppException(
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          'DATABASE_NOT_READY',
+          'Database connection is not ready.',
+        );
+      }
+      await session.withTransaction(async () => {
+        const membersToMove = includeData
+          ? sourceMembers
+          : sourceMembers.filter((member) => member.userId.toString() === userId);
+
+        if (includeData) {
+          const collections = [
+            'activity_logs',
+            'campaign_recipients',
+            'campaigns',
+            'contact_import_history',
+            'contacts',
+            'email_verification_logs',
+            'send_events',
+            'inbox_messages',
+            'segments',
+            'sender_accounts',
+            'workspace_settings',
+            'suppressions',
+            'template_image_files',
+            'template_image_folders',
+            'templates',
+            'warmup_events',
+          ];
+          for (const collectionName of collections) {
+            await db
+              .collection(collectionName)
+              .updateMany(
+                { workspaceId: sourceObjectId },
+                { $set: { workspaceId: targetObjectId } },
+                { session },
+              );
+          }
+        }
+
+        for (const member of membersToMove) {
+          const memberId = member.userId;
+          await db.collection('users').updateOne(
+            { _id: memberId },
+            {
+              $pull: {
+                workspaces: { workspaceId: { $in: [sourceObjectId, targetObjectId] } },
+              },
+              $set: { defaultWorkspaceId: targetObjectId },
+            } as any,
+            { session },
+          );
+          await db
+            .collection('users')
+            .updateOne(
+              { _id: memberId },
+              { $addToSet: { workspaces: { workspaceId: targetObjectId, role: member.role } } },
+              { session },
+            );
+          await db
+            .collection('workspaces')
+            .updateOne(
+              { _id: sourceObjectId },
+              { $pull: { members: { userId: memberId } } } as any,
+              { session },
+            );
+          await db
+            .collection('workspaces')
+            .updateOne(
+              { _id: targetObjectId },
+              { $pull: { members: { userId: memberId } } } as any,
+              { session },
+            );
+          await db
+            .collection('workspaces')
+            .updateOne(
+              { _id: targetObjectId },
+              { $addToSet: { members: { userId: memberId, role: member.role } } },
+              { session },
+            );
+        }
+      });
+    } catch (error: unknown) {
+      if (error instanceof AppException) throw error;
+      if ((error as { code?: number })?.code === 11000) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'WORKSPACE_TRANSFER_CONFLICT',
+          'The transfer would create duplicate records in the target workspace. Resolve the duplicate names or settings first.',
+        );
+      }
+      throw new AppException(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        'WORKSPACE_TRANSFER_FAILED',
+        'Unable to transfer the workspace data.',
+      );
+    } finally {
+      await session.endSession();
+    }
   }
 
   async createUser(dto: CreateAdminUserDto, actingAdminId: string): Promise<AdminUserResponse> {

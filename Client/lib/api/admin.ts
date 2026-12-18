@@ -21,6 +21,18 @@ export async function deleteAdminWorkspace(id: string): Promise<void> {
   });
 }
 
+export async function transferAdminUserWorkspace(
+  userId: string,
+  sourceWorkspaceId: string,
+  includeData: boolean,
+): Promise<void> {
+  await apiRequest<{ status: string }, { sourceWorkspaceId: string; includeData: boolean }>({
+    method: 'POST',
+    url: `/admin/users/${userId}/transfer-workspace`,
+    data: { sourceWorkspaceId, includeData },
+  });
+}
+
 export async function createAdminUser(input: CreateAdminUserInput): Promise<AdminUser> {
   return apiRequest<AdminUser, CreateAdminUserInput>({
     method: 'POST',
