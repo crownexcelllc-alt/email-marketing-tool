@@ -2,7 +2,7 @@
 
 import { Eye, ImagePlus } from 'lucide-react';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
-import { HtmlTemplateDesignEditor } from '@/components/templates/html-template-design-editor';
+import { LayoutTemplateEditor } from '@/components/templates/layout-template-editor';
 import { TemplateImagePickerDialog } from '@/components/templates/template-image-picker-dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -41,8 +41,13 @@ const ACTION_BUTTON =
 export function EmailTemplateHtmlEditor({
   value,
   onChange,
+  designJson,
+  onDesignChange,
+  mjmlValue,
+  onMjmlChange,
   onUserEdit,
   headerActions,
+  previewHeaderActions,
   fullHeight = false,
   showHelpText = true,
 }: EmailTemplateHtmlEditorProps) {
@@ -100,12 +105,29 @@ export function EmailTemplateHtmlEditor({
     if (mode === 'design') {
       return (
         <div className="html-editor-shell flex h-full min-h-[68vh] flex-1 flex-col bg-slate-100 p-3 text-slate-800">
-          <HtmlTemplateDesignEditor
+          <LayoutTemplateEditor
             value={value}
+            contentMode="html"
             onChange={onChange}
+            designJson={designJson}
+            onDesignChange={onDesignChange}
+            mjmlValue={mjmlValue}
+            onMjmlChange={onMjmlChange}
             onUserEdit={onUserEdit}
-            headerActions={headerActions}
-            onSwitchToCode={() => setMode('code')}
+            headerActions={
+              <>
+                {headerActions}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={ACTION_BUTTON}
+                  onClick={() => setMode('code')}
+                >
+                  Code
+                </Button>
+              </>
+            }
+            previewHeaderActions={previewHeaderActions}
             fullHeight
           />
         </div>
@@ -272,7 +294,17 @@ export function EmailTemplateHtmlEditor({
           onChange={(event) => emitChange(event.target.value)}
         />
       ) : mode === 'design' ? (
-        <HtmlTemplateDesignEditor value={value} onChange={onChange} onUserEdit={onUserEdit} />
+        <LayoutTemplateEditor
+          value={value}
+          contentMode="html"
+          onChange={onChange}
+          designJson={designJson}
+          onDesignChange={onDesignChange}
+          mjmlValue={mjmlValue}
+          onMjmlChange={onMjmlChange}
+          onUserEdit={onUserEdit}
+          previewHeaderActions={previewHeaderActions}
+        />
       ) : (
         <iframe
           title="HTML template preview"

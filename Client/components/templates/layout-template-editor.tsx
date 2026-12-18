@@ -66,6 +66,8 @@ function grapesTemplateImageAssetUpload(
 
 interface LayoutTemplateEditorProps {
   value: string;
+  /** Use this editor shell for regular HTML email templates. */
+  contentMode?: 'mjml' | 'html';
   onChange: (value: string) => void;
   designJson?: Record<string, unknown> | null;
   onDesignChange?: (design: Record<string, unknown> | null) => void;
@@ -82,6 +84,7 @@ interface LayoutTemplateEditorProps {
 
 interface GrapesEditorInstance {
   getHtml: () => string;
+  getCss?: (options?: { avoidProtected?: boolean }) => string;
   getWrapper?: () => {
     toHTML?: () => string;
     getInnerHTML?: () => string;
@@ -90,6 +93,7 @@ interface GrapesEditorInstance {
   getSelected?: () => unknown;
   select?: (component: unknown) => void;
   setComponents: (input: string) => void;
+  setStyle?: (input: string) => void;
   setDevice?: (name: string) => void;
   getIcon?: (key: string) => string;
   runCommand?: (id: string, options?: Record<string, unknown>) => unknown;
@@ -98,8 +102,15 @@ interface GrapesEditorInstance {
   trigger: (eventName: string, ...args: unknown[]) => void;
   destroy: () => void;
   DomComponents?: {
+    addType?: (type: string, definition: Record<string, unknown>) => unknown;
     getType?: (type: string) => unknown;
     getComponent?: (el: HTMLElement) => unknown;
+  };
+  Components?: {
+    addType?: (type: string, definition: Record<string, unknown>) => unknown;
+  };
+  BlockManager?: {
+    add?: (id: string, block: Record<string, unknown>) => unknown;
   };
   Commands?: {
     add?: (id: string, command: unknown) => unknown;
@@ -145,7 +156,14 @@ interface GrapesComponentModel {
   getTraits?: () => Array<{ get?: (key: string) => unknown }>;
   addTrait?: (trait: TraitDefinition | TraitDefinition[]) => unknown;
   clone?: () => GrapesComponentModel;
+  move?: (destination: GrapesComponentModel, options?: Record<string, unknown>) => GrapesComponentModel;
+  remove?: () => GrapesComponentModel;
   destroy?: () => void;
+}
+
+interface GrapesComponentCollection {
+  indexOf: (component: GrapesComponentModel) => number;
+  add: (component: unknown, options?: { at?: number }) => GrapesComponentModel;
 }
 
 type TraitOption = { id: string; label: string };
@@ -187,9 +205,17 @@ const BACKGROUND_CAPABLE_TYPES = new Set([
   'mj-hero',
   'mj-body',
 ]);
-const HREF_ATTRIBUTE_TYPES = new Set(['mj-image', 'mj-button', 'mj-navbar-link', 'mj-social-element']);
-const SECTION_LINK_CHILD_TYPES = new Set(['mj-text', 'mj-image', 'mj-button', 'mj-navbar-link', 'mj-social-element']);
-const INLINE_TEXT_EDITABLE_TYPES = new Set(['mj-text', 'mj-button', 'mj-navbar-link', 'mj-social-element']);
+const HREF_ATTRIBUTE_TYPES = new Set(['mj-image', 'mj-button', 'mj-navbar-link', 'mj-social-element', 'image', 'link']);
+const SECTION_LINK_CHILD_TYPES = new Set(['mj-text', 'mj-image', 'mj-button', 'mj-navbar-link', 'mj-social-element', 'image', 'link', 'text']);
+const INLINE_TEXT_EDITABLE_TYPES = new Set([
+  'mj-text',
+  'mj-button',
+  'mj-navbar-link',
+  'mj-social-element',
+  'text',
+  'textnode',
+  'link',
+]);
 const RTE_VARIABLES = [
   // Top-level contact fields
   '{{fullName}}',
@@ -755,7 +781,11 @@ function syncMjTextModelFromRenderedDom(
   component: GrapesComponentModel | null,
   options?: { silent?: boolean },
 ): void {
-  if (!component || String(component.get?.('type') ?? '') !== 'mj-text') {
+  if (!component) {
+    return;
+  }
+  const type = String(component.get?.('type') ?? '');
+  if (type !== 'mj-text' && !INLINE_TEXT_EDITABLE_TYPES.has(type)) {
     return;
   }
 
@@ -769,7 +799,7 @@ function syncMjTextModelFromRenderedDom(
     return;
   }
 
-  const next = extractInnerTextHtmlCandidate(raw);
+  const next = type === 'mj-text' ? extractInnerTextHtmlCandidate(raw) : raw;
   if (!next.trim()) {
     return;
   }
@@ -800,6 +830,9 @@ function setTextLinkDataAttributes(
   if (!component) {
     return;
   }
+  if (String(component.get?.('type') ?? '') !== 'mj-text') {
+    return;
+  }
 
   const nextHref = normalizeLinkInput(next.href);
   const nextTarget = normalizeLinkTarget(next.target);
@@ -821,9 +854,16 @@ function setTextLinkDataAttributes(
 function getTextLinkStateFromComponent(
   component: GrapesComponentModel | null,
 ): { href: string; target: string } {
-  if (!component || String(component.get('type') ?? '') !== 'mj-text') {
+  if (!component) {
     return { href: '', target: DEFAULT_LINK_TARGET };
   }
+
+  const type = String(component.get('type') ?? '');
+  if (type !== 'mj-text' && !INLINE_TEXT_EDITABLE_TYPES.has(type)) {
+    return { href: '', target: DEFAULT_LINK_TARGET };
+  }
+
+  if (type !== 'mj-text') return getTextLinkFromAnchor(component);
 
   const attrs = component.getAttributes?.() ?? {};
   const hrefFromAttrs = normalizeLinkInput(attrs['data-text-link-href'] ?? '');
@@ -1183,6 +1223,125 @@ const STARTER_MJML = `<mjml>
   </mj-body>
 </mjml>`;
 
+interface HtmlDocumentShell {
+  isDocument: boolean;
+  headHtml: string;
+  htmlAttributes: Record<string, string>;
+  bodyAttributes: Record<string, string>;
+}
+
+const EMPTY_HTML_SHELL: HtmlDocumentShell = {
+  isDocument: false,
+  headHtml: '',
+  htmlAttributes: {},
+  bodyAttributes: {},
+};
+
+function getElementAttributes(element: Element | null): Record<string, string> {
+  if (!element) return {};
+  return Object.fromEntries(Array.from(element.attributes, (attribute) => [attribute.name, attribute.value]));
+}
+
+function parseHtmlTemplate(input: string): { shell: HtmlDocumentShell; body: string; css: string } {
+  const source = input.trim();
+  if (!source) return { shell: EMPTY_HTML_SHELL, body: '', css: '' };
+  if (!/<(?:html|body)[\s>]|<!doctype\s+html/i.test(source)) {
+    return { shell: EMPTY_HTML_SHELL, body: source, css: '' };
+  }
+
+  const doc = new DOMParser().parseFromString(source, 'text/html');
+  const styles: string[] = [];
+  doc.querySelectorAll('style').forEach((style) => {
+    if (style.textContent?.trim()) styles.push(style.textContent.trim());
+    style.remove();
+  });
+  const scripts = Array.from(doc.body.querySelectorAll('script'), (script) => script.outerHTML);
+  doc.body.querySelectorAll('script').forEach((script) => script.remove());
+
+  return {
+    shell: {
+      isDocument: true,
+      headHtml: [doc.head.innerHTML.trim(), ...scripts].filter(Boolean).join('\n'),
+      htmlAttributes: getElementAttributes(doc.documentElement),
+      bodyAttributes: getElementAttributes(doc.body),
+    },
+    body: doc.body.innerHTML.trim(),
+    css: styles.join('\n'),
+  };
+}
+
+function escapeHtmlAttribute(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function formatHtmlAttributes(attributes: Record<string, string>): string {
+  return Object.entries(attributes)
+    .map(([name, value]) => ' ' + name + '="' + escapeHtmlAttribute(value) + '"')
+    .join('');
+}
+
+function serializeHtmlTemplate(shell: HtmlDocumentShell, body: string, css: string): string {
+  const styleTag = css.trim() ? '<style>\n' + css.trim() + '\n</style>' : '';
+  if (!shell.isDocument) return [body.trim(), styleTag].filter(Boolean).join('\n');
+
+  const head = [
+    /<meta[^>]+charset/i.test(shell.headHtml) ? '' : '<meta charset="utf-8" />',
+    shell.headHtml.trim(),
+    styleTag,
+  ].filter(Boolean).join('\n  ');
+
+  return [
+    '<!doctype html>',
+    '<html' + formatHtmlAttributes(shell.htmlAttributes) + '>',
+    '<head>',
+    '  ' + head,
+    '</head>',
+    '<body' + formatHtmlAttributes(shell.bodyAttributes) + '>',
+    body.trim(),
+    '</body>',
+    '</html>',
+  ].join('\n');
+}
+
+const HTML_EMAIL_BLOCKS = [
+  { id: 'html-section', label: 'Section', category: 'Layout', content: '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr><td style="padding:24px;vertical-align:top;min-height:60px;"></td></tr></tbody></table>' },
+  { id: 'html-two-columns', label: '2 Columns', category: 'Layout', content: '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:#ffffff;"><tbody><tr><td width="50%" style="padding:16px;vertical-align:top;min-height:60px;">Left column</td><td width="50%" style="padding:16px;vertical-align:top;min-height:60px;">Right column</td></tr></tbody></table>' },
+  { id: 'html-heading', label: 'Heading', category: 'Content', content: '<h2 style="margin:0;padding:16px 24px 8px;font-family:Arial,Helvetica,sans-serif;font-size:26px;line-height:1.3;font-weight:700;color:#111827;">Your heading goes here</h2>' },
+  { id: 'html-text', label: 'Text', category: 'Content', content: '<p style="margin:0;padding:8px 24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#374151;">Write your message here. Double-click to edit the text.</p>' },
+  { id: 'html-image', label: 'Image', category: 'Content', content: '<img src="https://placehold.co/600x240?text=Your+image" alt="Your image" style="display:block;width:100%;max-width:552px;height:auto;border:0;margin:0 auto;padding:16px 24px;" />' },
+  { id: 'html-button', label: 'Button', category: 'Content', content: '<a href="https://example.com" target="_blank" style="display:inline-block;margin:16px 24px;padding:12px 28px;background-color:#0b6886;border-radius:6px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">Click here</a>' },
+  { id: 'html-divider', label: 'Divider', category: 'Content', content: '<hr style="margin:16px 24px;border:0;border-top:1px solid #d1d5db;" />' },
+];
+
+function registerHtmlEmailBlocks(editor: GrapesEditorInstance): void {
+  HTML_EMAIL_BLOCKS.forEach((block) => {
+    editor.BlockManager?.add?.(block.id, {
+      label: block.label,
+      category: { id: block.category, label: block.category, open: true },
+      content: block.content,
+      select: true,
+    });
+  });
+}
+
+function enableHtmlEmailDropTargets(editor: unknown): void {
+  const instance = editor as {
+    Components?: { addType?: (type: string, definition: Record<string, unknown>) => unknown };
+    DomComponents?: { addType?: (type: string, definition: Record<string, unknown>) => unknown };
+  };
+  const manager = instance.Components ?? instance.DomComponents;
+  ['div', 'cell', 'section', 'article'].forEach((type) => {
+    try {
+      manager?.addType?.(type, {
+        extend: type,
+        model: { defaults: { droppable: true, sortable: true } },
+      });
+    } catch {
+      // Keep the editor usable if a GrapesJS preset already registered this type.
+    }
+  });
+}
+
 function ensureMjmlDocument(input: string | null | undefined): string {
   const source = (input ?? '').trim();
   if (!source) {
@@ -1232,9 +1391,21 @@ function toMjmlFromEditor(editor: GrapesEditorInstance): string {
   return `<mjml><mj-body>${trimmed}</mj-body></mjml>`;
 }
 
+function getHtmlFromEditor(editor: GrapesEditorInstance): { body: string; css: string } {
+  const wrapper = editor.getWrapper?.();
+  const raw = wrapper?.getInnerHTML?.() ?? editor.getHtml();
+  const body = raw
+    .trim()
+    .replace(/^<body[^>]*>/i, '')
+    .replace(/<\/body>$/i, '')
+    .trim();
+  return { body, css: editor.getCss?.({ avoidProtected: true }) ?? '' };
+}
+
 
 export function LayoutTemplateEditor({
   value,
+  contentMode = 'mjml',
   onChange,
   designJson = null,
   onDesignChange,
@@ -1248,6 +1419,9 @@ export function LayoutTemplateEditor({
   previewBlocked = false,
   onPreviewBlocked,
 }: LayoutTemplateEditorProps) {
+  const isHtmlMode = contentMode === 'html';
+  const isHtmlImageComponent = (component: GrapesComponentModel | null): boolean =>
+    isHtmlMode && String(component?.getEl?.()?.tagName ?? '').toLowerCase() === 'img';
   const pathname = usePathname();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<GrapesEditorInstance | null>(null);
@@ -1269,6 +1443,9 @@ export function LayoutTemplateEditor({
   const isNormalizingRef = useRef(false);
   const syncVersionRef = useRef(0);
   const lastHtmlRef = useRef(value);
+  const initialHtmlRef = useRef(value);
+  const htmlShellRef = useRef<HtmlDocumentShell>(EMPTY_HTML_SHELL);
+  const flushHtmlChangesRef = useRef<() => void>(() => {});
   const initialMjmlRef = useRef(ensureMjmlDocument(mjmlValue));
   const lastEmittedMjmlRef = useRef(initialMjmlRef.current);
   const lastAppliedExternalMjmlRef = useRef(initialMjmlRef.current);
@@ -1373,14 +1550,20 @@ export function LayoutTemplateEditor({
 
   const openImageLinkDialog = (component: GrapesComponentModel | null) => {
     const imageComponent = component;
-    if (!imageComponent || String(imageComponent.get?.('type') ?? '') !== 'mj-image') {
+    if (
+      !imageComponent ||
+      (String(imageComponent.get?.('type') ?? '') !== 'mj-image' && !isHtmlImageComponent(imageComponent))
+    ) {
       setImageLinkDialogError('Select an image first.');
       return;
     }
 
     const attrs = imageComponent.getAttributes?.() ?? {};
-    const imageHref = normalizeLinkInput(attrs.href ?? '');
-    const imageTarget = normalizeLinkTarget(attrs.target);
+    const parent = imageComponent.parent?.() ?? null;
+    const parentIsAnchor = String(parent?.get?.('tagName') ?? parent?.getEl?.()?.tagName ?? '').toLowerCase() === 'a';
+    const linkAttrs = parentIsAnchor ? parent?.getAttributes?.() ?? {} : attrs;
+    const imageHref = normalizeLinkInput(linkAttrs.href ?? '');
+    const imageTarget = normalizeLinkTarget(linkAttrs.target);
     const imageDetails = (attrs.alt ?? '').trim() || (attrs.src ?? '').trim() || 'Selected image';
 
     closeTextLinkDialog();
@@ -1437,20 +1620,24 @@ export function LayoutTemplateEditor({
     }
 
     // 3. Link (where applicable)
-    if (type === 'mj-image' || type === 'mj-text' || type === 'mj-button' || type === 'mj-navbar-link' || type === 'mj-social-element') {
+    if (type === 'mj-image' || type === 'mj-text' || type === 'mj-button' || type === 'mj-navbar-link' || type === 'mj-social-element' || isHtmlImageComponent(component)) {
       toolbarItems.push({
         label: IMAGE_TOOLBAR_ICON_LINK,
         command: () => {
           const selectedNow =
             (editorRef.current?.getSelected?.() as GrapesComponentModel | null) ?? component;
           const currentType = String(selectedNow?.get?.('type') ?? '');
-          if (currentType === 'mj-image') {
+          if (currentType === 'mj-image' || isHtmlImageComponent(selectedNow)) {
             openImageLinkDialog(selectedNow);
           } else {
             openLinkDialog({
               range: null,
               currentHref: '',
-              rte: null as any,
+              rte: {
+                exec: () => {},
+                insertHTML: () => {},
+                selection: () => null,
+              },
             });
           }
         },
@@ -1493,8 +1680,10 @@ export function LayoutTemplateEditor({
       return false;
     }
     const type = String(component.get?.('type') ?? '');
-    const supportsLink = type === 'mj-image' || type === 'mj-text' || type === 'mj-button' || type === 'mj-navbar-link' || type === 'mj-social-element';
-    const hasLinkButton = toolbar.some((item) => (item as any)?.attributes?.[IMAGE_TOOLBAR_ACTION_ATTR] === 'link');
+    const supportsLink = type === 'mj-image' || type === 'mj-text' || type === 'mj-button' || type === 'mj-navbar-link' || type === 'mj-social-element' || isHtmlImageComponent(component);
+    const hasLinkButton = toolbar.some(
+      (item) => (item as GrapesToolbarItem)?.attributes?.[IMAGE_TOOLBAR_ACTION_ATTR] === 'link',
+    );
     
     if (supportsLink && !hasLinkButton) {
       return false;
@@ -1545,10 +1734,34 @@ export function LayoutTemplateEditor({
 
         // Case 1: Content element dropped directly inside a section/wrapper/hero
         const isContentElement = !['mj-column', 'mj-section', 'mj-wrapper', 'mj-hero', 'mj-body'].includes(childType);
+        if (isContentElement && parentType === 'mj-body') {
+          const bodyComponents = parent.components?.() as GrapesComponentCollection | null;
+          const index = bodyComponents?.indexOf(child) ?? -1;
+          if (bodyComponents && index !== -1) {
+            const section = bodyComponents.add(
+              { type: 'mj-section', components: [{ type: 'mj-column' }] },
+              { at: index },
+            );
+            const column = collectionToComponents(section.components?.()).find(
+              (item) => String(item.get?.('type') ?? '') === 'mj-column',
+            );
+            if (column) {
+              if (typeof child.move === 'function') child.move(column, { at: 0 });
+              else {
+                (column.components?.() as GrapesComponentCollection | null)?.add(child);
+              }
+              editor.select?.(child);
+              editor.Canvas?.refresh?.();
+              editor.trigger?.('change:canvasOffset');
+            }
+          }
+          return;
+        }
+
         const requiresColumnParent = ['mj-section', 'mj-wrapper', 'mj-hero'].includes(parentType);
 
         if (isContentElement && requiresColumnParent) {
-          const parentComponents = parent.components?.() as any;
+          const parentComponents = parent.components?.() as GrapesComponentCollection | null;
           if (parentComponents) {
             const index = parentComponents.indexOf(child);
             if (index !== -1) {
@@ -1558,9 +1771,14 @@ export function LayoutTemplateEditor({
                 droppable: true,
               }, { at: index });
 
-              const newColComponents = newColumn.components?.() as any;
-              if (newColComponents) {
-                newColComponents.add(child);
+              if (typeof child.move === 'function') {
+                child.move(newColumn, { at: 0 });
+                editor.select?.(child);
+                editor.Canvas?.refresh?.();
+                editor.trigger?.('change:canvasOffset');
+              } else {
+                const newColComponents = newColumn.components?.() as GrapesComponentCollection | null;
+                newColComponents?.add(child);
                 editor.select?.(child);
                 editor.Canvas?.refresh?.();
                 editor.trigger?.('change:canvasOffset');
@@ -1574,13 +1792,15 @@ export function LayoutTemplateEditor({
         if (childType === 'mj-column' && parentType === 'mj-column') {
           const grandparent = parent.parent?.();
           if (grandparent) {
-            const gpComponents = grandparent.components?.() as any;
-            const parentIndex = gpComponents.indexOf(parent);
-            if (parentIndex !== -1) {
-              gpComponents.add(child, { at: parentIndex + 1 });
-              editor.select?.(child);
-              editor.Canvas?.refresh?.();
-              editor.trigger?.('change:canvasOffset');
+            const gpComponents = grandparent.components?.() as GrapesComponentCollection | null;
+            if (gpComponents) {
+              const parentIndex = gpComponents.indexOf(parent);
+              if (parentIndex !== -1) {
+                child.move?.(grandparent, { at: parentIndex + 1 });
+                editor.select?.(child);
+                editor.Canvas?.refresh?.();
+                editor.trigger?.('change:canvasOffset');
+              }
             }
           }
           return;
@@ -1592,13 +1812,15 @@ export function LayoutTemplateEditor({
           if (grandparent) {
             const greatgrandparent = grandparent.parent?.();
             if (greatgrandparent) {
-              const ggComponents = greatgrandparent.components?.() as any;
-              const gpIndex = ggComponents.indexOf(grandparent);
-              if (gpIndex !== -1) {
-                ggComponents.add(child, { at: gpIndex + 1 });
-                editor.select?.(child);
-                editor.Canvas?.refresh?.();
-                editor.trigger?.('change:canvasOffset');
+              const ggComponents = greatgrandparent.components?.() as GrapesComponentCollection | null;
+              if (ggComponents) {
+                const gpIndex = ggComponents.indexOf(grandparent);
+                if (gpIndex !== -1) {
+                  child.move?.(greatgrandparent, { at: gpIndex + 1 });
+                  editor.select?.(child);
+                  editor.Canvas?.refresh?.();
+                  editor.trigger?.('change:canvasOffset');
+                }
               }
             }
           }
@@ -1609,13 +1831,15 @@ export function LayoutTemplateEditor({
         if ((childType === 'mj-section' || childType === 'mj-hero') && (parentType === 'mj-section' || parentType === 'mj-hero')) {
           const grandparent = parent.parent?.();
           if (grandparent) {
-            const gpComponents = grandparent.components?.() as any;
-            const parentIndex = gpComponents.indexOf(parent);
-            if (parentIndex !== -1) {
-              gpComponents.add(child, { at: parentIndex + 1 });
-              editor.select?.(child);
-              editor.Canvas?.refresh?.();
-              editor.trigger?.('change:canvasOffset');
+            const gpComponents = grandparent.components?.() as GrapesComponentCollection | null;
+            if (gpComponents) {
+              const parentIndex = gpComponents.indexOf(parent);
+              if (parentIndex !== -1) {
+                child.move?.(grandparent, { at: parentIndex + 1 });
+                editor.select?.(child);
+                editor.Canvas?.refresh?.();
+                editor.trigger?.('change:canvasOffset');
+              }
             }
           }
           return;
@@ -1635,7 +1859,7 @@ export function LayoutTemplateEditor({
     }
 
     const type = String(current.get?.('type') ?? '');
-    if (type !== 'mj-image' && type !== 'mj-social-element') {
+    if (type !== 'mj-image' && type !== 'mj-social-element' && !isHtmlImageComponent(current)) {
       return;
     }
 
@@ -1655,7 +1879,10 @@ export function LayoutTemplateEditor({
     }
 
     const wholeBlockHref =
-      selectedType === 'mj-text' ? getTextLinkStateFromComponent(selectedComponent).href : '';
+      selectedComponent &&
+      (selectedType === 'mj-text' || (isHtmlMode && INLINE_TEXT_EDITABLE_TYPES.has(selectedType)))
+        ? getTextLinkStateFromComponent(selectedComponent).href
+        : '';
     const blockText = htmlToPlainText(getComponentEditableContent(selectedComponent));
     const selectedText = snapshot.range?.toString().trim() ?? '';
     const hasSelectedText = Boolean(selectedText);
@@ -2077,7 +2304,10 @@ export function LayoutTemplateEditor({
 
   const handleImageLinkDialogSave = () => {
     const selectedComponent = imageLinkDialogComponentRef.current ?? selectedComponentRef.current;
-    if (!selectedComponent || String(selectedComponent.get?.('type') ?? '') !== 'mj-image') {
+    if (
+      !selectedComponent ||
+      (String(selectedComponent.get?.('type') ?? '') !== 'mj-image' && !isHtmlImageComponent(selectedComponent))
+    ) {
       setImageLinkDialogError('Select an image first.');
       return;
     }
@@ -2088,14 +2318,30 @@ export function LayoutTemplateEditor({
       return;
     }
 
-    patchComponentAttributes(
-      selectedComponent,
-      {
-        href: normalizedHref,
-        target: normalizeLinkTarget(imageLinkDialogTarget),
-      },
-      [INHERITED_SECTION_LINK_ATTR],
-    );
+    if (isHtmlImageComponent(selectedComponent)) {
+      const parent = selectedComponent.parent?.() ?? null;
+      const parentIsAnchor = String(parent?.get?.('tagName') ?? parent?.getEl?.()?.tagName ?? '').toLowerCase() === 'a';
+      const linkAttributes = { href: normalizedHref, target: normalizeLinkTarget(imageLinkDialogTarget) };
+      if (parentIsAnchor && parent) {
+        patchComponentAttributes(parent, linkAttributes, [INHERITED_SECTION_LINK_ATTR]);
+      } else if (parent) {
+        const siblings = parent.components?.() as GrapesComponentCollection | null;
+        const index = siblings?.indexOf(selectedComponent) ?? -1;
+        if (siblings && index !== -1) {
+          const anchor = siblings.add({ tagName: 'a', attributes: linkAttributes }, { at: index });
+          selectedComponent.move?.(anchor, { at: 0 });
+        }
+      }
+    } else {
+      patchComponentAttributes(
+        selectedComponent,
+        {
+          href: normalizedHref,
+          target: normalizeLinkTarget(imageLinkDialogTarget),
+        },
+        [INHERITED_SECTION_LINK_ATTR],
+      );
+    }
     keepComponentSelected(selectedComponent);
     refreshCanvasRef.current?.();
     closeImageLinkDialog();
@@ -2103,12 +2349,29 @@ export function LayoutTemplateEditor({
 
   const handleImageLinkDialogRemove = () => {
     const selectedComponent = imageLinkDialogComponentRef.current ?? selectedComponentRef.current;
-    if (!selectedComponent || String(selectedComponent.get?.('type') ?? '') !== 'mj-image') {
+    if (
+      !selectedComponent ||
+      (String(selectedComponent.get?.('type') ?? '') !== 'mj-image' && !isHtmlImageComponent(selectedComponent))
+    ) {
       setImageLinkDialogError('Select an image first.');
       return;
     }
 
-    removeHrefFromComponent(selectedComponent);
+    if (isHtmlImageComponent(selectedComponent)) {
+      const linkParent = selectedComponent.parent?.() ?? null;
+      const parentIsAnchor = String(linkParent?.get?.('tagName') ?? linkParent?.getEl?.()?.tagName ?? '').toLowerCase() === 'a';
+      const grandparent = linkParent?.parent?.() ?? null;
+      if (parentIsAnchor && linkParent && grandparent) {
+        const siblings = grandparent.components?.() as GrapesComponentCollection | null;
+        const index = siblings?.indexOf(linkParent) ?? -1;
+        if (siblings && index !== -1) {
+          selectedComponent.move?.(grandparent, { at: index });
+          linkParent.remove?.();
+        }
+      }
+    } else {
+      removeHrefFromComponent(selectedComponent);
+    }
     keepComponentSelected(selectedComponent);
     refreshCanvasRef.current?.();
     closeImageLinkDialog();
@@ -2187,7 +2450,57 @@ export function LayoutTemplateEditor({
   };
 
   const updateSelectedAttributes = (updates: Record<string, string>, removeKeys: string[] = []) => {
-    patchComponentAttributes(selectedComponent, updates, removeKeys);
+    if (!selectedComponent || !isHtmlMode) {
+      patchComponentAttributes(selectedComponent, updates, removeKeys);
+      return;
+    }
+
+    const styleUpdates: Record<string, string> = {};
+    const attributeUpdates: Record<string, string> = {};
+    const styleProperties = new Set([
+      'color',
+      'font-size',
+      'font-family',
+      'font-weight',
+      'line-height',
+      'text-align',
+      'background-color',
+      'padding-top',
+      'padding-right',
+      'padding-bottom',
+      'padding-left',
+      'height',
+      'border-radius',
+      'border-color',
+      'border',
+    ]);
+
+    Object.entries(updates).forEach(([key, value]) => {
+      if (key === 'align') {
+        styleUpdates['text-align'] = value;
+      } else if (key === 'background-url') {
+        styleUpdates['background-image'] = value ? 'url("' + value.replaceAll('"', '%22') + '")' : '';
+      } else if (styleProperties.has(key)) {
+        styleUpdates[key] = value;
+      } else {
+        attributeUpdates[key] = value;
+      }
+    });
+
+    const currentStyle = { ...(selectedComponent.getStyle?.() ?? {}) };
+    Object.entries(styleUpdates).forEach(([key, value]) => {
+      if (!value.trim()) delete currentStyle[key];
+      else currentStyle[key] = value;
+    });
+    try {
+      selectedComponent.setStyle(currentStyle);
+    } catch {
+      // The selected component can be detached during a fast drag operation.
+    }
+    const styleAttributeNames = Object.keys(updates).filter(
+      (key) => key === 'align' || key === 'background-url' || styleProperties.has(key),
+    );
+    patchComponentAttributes(selectedComponent, attributeUpdates, [...removeKeys, ...styleAttributeNames]);
   };
 
   const updateSelectedLinkAttribute = (
@@ -2356,7 +2669,7 @@ export function LayoutTemplateEditor({
     } else {
       const type = String(resolvedForImage?.get?.('type') ?? '');
       const imageComponent =
-        resolvedForImage && (type === 'mj-image' || type === 'mj-social-element')
+        resolvedForImage && (type === 'mj-image' || type === 'mj-social-element' || isHtmlImageComponent(resolvedForImage))
           ? resolvedForImage
           : null;
           
@@ -2655,6 +2968,7 @@ export function LayoutTemplateEditor({
   // The editor instance is initialized only once per layout shell/fullHeight context.
   useEffect(() => {
     let disposed = false;
+    let firstHtmlSync = isHtmlMode;
     let assetModalObserver: MutationObserver | null = null;
     let frameToolbarListenersCleanup: (() => void) | null = null;
     let handleResize: (() => void) | null = null;
@@ -2667,7 +2981,7 @@ export function LayoutTemplateEditor({
 
       try {
         const grapesjsModule = await import('grapesjs');
-        const grapesMjmlModule = await import('grapesjs-mjml');
+        const grapesMjmlModule = isHtmlMode ? null : await import('grapesjs-mjml');
         if (disposed || !containerRef.current) {
           return;
         }
@@ -2675,11 +2989,17 @@ export function LayoutTemplateEditor({
         const grapesjsLib = (grapesjsModule.default ?? grapesjsModule) as {
           init?: (config: Record<string, unknown>) => unknown;
         };
-        const grapesMjmlPlugin = (grapesMjmlModule.default ?? grapesMjmlModule) as unknown;
+        const grapesMjmlPlugin = grapesMjmlModule
+          ? ((grapesMjmlModule.default ?? grapesMjmlModule) as unknown)
+          : null;
+        const initialHtml = isHtmlMode ? parseHtmlTemplate(initialHtmlRef.current) : null;
+        if (initialHtml) {
+          htmlShellRef.current = initialHtml.shell;
+        }
         if (typeof grapesjsLib.init !== 'function') {
           throw new Error('GrapesJS init function is unavailable');
         }
-        if (typeof grapesMjmlPlugin !== 'function') {
+        if (!isHtmlMode && typeof grapesMjmlPlugin !== 'function') {
           throw new Error('grapesjs-mjml plugin is unavailable');
         }
 
@@ -2708,7 +3028,8 @@ export function LayoutTemplateEditor({
             autoAdd: true,
             uploadFile: grapesTemplateImageAssetUpload,
           },
-          plugins: [
+          style: isHtmlMode ? initialHtml?.css ?? '' : undefined,
+          plugins: isHtmlMode ? [enableHtmlEmailDropTargets] : [
             (instance: unknown) =>
               (grapesMjmlPlugin as (editorInstance: never, options: Record<string, unknown>) => unknown)(
                 instance as never,
@@ -2731,19 +3052,28 @@ export function LayoutTemplateEditor({
               },
             }),
           },
-          components: initialMjmlRef.current,
+          components: isHtmlMode
+            ? initialHtml?.body || '<p style="font-family:Arial,sans-serif;padding:24px;color:#475569;">Drag a block here to start building your email.</p>'
+            : initialMjmlRef.current,
         }) as GrapesEditorInstance;
 
       editorRef.current = editor;
 
+      if (isHtmlMode) {
+        if (initialHtml?.css) {
+          editor.setStyle?.(initialHtml.css);
+        }
+        registerHtmlEmailBlocks(editor);
+      }
+
       // Override component definitions to enforce GrapesJS native sorting best practices
-      const componentManager = (editor as any).Components || (editor as any).DomComponents;
-      if (componentManager) {
+      const componentManager = editor.Components ?? editor.DomComponents;
+      if (!isHtmlMode && componentManager) {
         // Container components
         const containerTypes = ['mj-section', 'mj-wrapper', 'mj-body', 'mj-column', 'mj-hero', 'mj-group', 'mj-social', 'mj-navbar', 'wrapper'];
         for (const type of containerTypes) {
           try {
-            componentManager.addType(type, {
+            componentManager.addType?.(type, {
               extend: type,
               model: {
                 defaults: {
@@ -2762,7 +3092,7 @@ export function LayoutTemplateEditor({
         const leafTypes = ['mj-text', 'mj-image', 'mj-button', 'mj-divider', 'mj-spacer', 'mj-social-element', 'mj-navbar-link'];
         for (const type of leafTypes) {
           try {
-            componentManager.addType(type, {
+            componentManager.addType?.(type, {
               extend: type,
               model: {
                 defaults: {
@@ -2774,6 +3104,16 @@ export function LayoutTemplateEditor({
           } catch (e) {
             console.warn(`Failed to override leaf component type: ${type}`, e);
           }
+        }
+
+        // The MJML plugin marks existing sections as droppable only for columns.
+        // Enable content drops as well; normalizeLayoutStructure wraps direct
+        // text/image drops in a column so the exported MJML remains valid.
+        const wrapper = editor.getWrapper?.();
+        for (const type of containerTypes) {
+          wrapper?.findType?.(type).forEach((item) => {
+            (item as GrapesComponentModel).set('droppable', true);
+          });
         }
       }
 
@@ -3243,6 +3583,21 @@ export function LayoutTemplateEditor({
       document.addEventListener('mousedown', handleHostMouseDown, true);
 
       const syncCompiledHtml = async () => {
+        if (isHtmlMode) {
+          const { body, css } = getHtmlFromEditor(editor);
+          const html = serializeHtmlTemplate(htmlShellRef.current, body, css);
+          if (firstHtmlSync) {
+            firstHtmlSync = false;
+            lastHtmlRef.current = html;
+            return;
+          }
+          if (!disposed && html && html !== lastHtmlRef.current) {
+            lastHtmlRef.current = html;
+            emitHtmlChangeSafely(html);
+          }
+          return;
+        }
+
         const mjml = toMjmlFromEditor(editor);
         lastEmittedMjmlRef.current = mjml;
         emitMjmlChangeSafely(mjml);
@@ -3268,6 +3623,21 @@ export function LayoutTemplateEditor({
           lastHtmlRef.current = fallbackHtml;
           emitHtmlChangeSafely(fallbackHtml);
         }
+      };
+
+      flushHtmlChangesRef.current = () => {
+        if (!isHtmlMode) return;
+        firstHtmlSync = false;
+        if (updateTimerRef.current) {
+          clearTimeout(updateTimerRef.current);
+          updateTimerRef.current = null;
+        }
+        const { body, css } = getHtmlFromEditor(editor);
+        const html = serializeHtmlTemplate(htmlShellRef.current, body, css);
+        if (!html || html === lastHtmlRef.current) return;
+        lastHtmlRef.current = html;
+        onUserEditRef.current?.();
+        emitHtmlChangeSafely(html);
       };
 
       editor.on('update', () => {
@@ -3299,6 +3669,8 @@ export function LayoutTemplateEditor({
     void init();
 
     return () => {
+      flushHtmlChangesRef.current();
+      flushHtmlChangesRef.current = () => {};
       disposed = true;
       assetModalObserver?.disconnect();
       frameToolbarListenersCleanup?.();
@@ -3339,7 +3711,7 @@ export function LayoutTemplateEditor({
 
   useEffect(() => {
     const editor = editorRef.current;
-    if (!editor) {
+    if (!editor || isHtmlMode) {
       return;
     }
 
@@ -3369,7 +3741,7 @@ export function LayoutTemplateEditor({
     window.setTimeout(() => {
       suppressUserUpdateRef.current = false;
     }, 0);
-  }, [mjmlValue]);
+  }, [isHtmlMode, mjmlValue]);
 
   useEffect(() => {
     if (!editorRef.current) {
@@ -3436,9 +3808,10 @@ export function LayoutTemplateEditor({
   const selectedSectionLink = selectedAttributes[SECTION_LINK_HREF_ATTR] ?? '';
   const selectedSectionLinkTarget = normalizeLinkTarget(selectedAttributes[SECTION_LINK_TARGET_ATTR]);
 
-  const isTextComponent = selectedType === 'mj-text';
-  const isImageComponent = selectedType === 'mj-image';
-  const isButtonComponent = selectedType === 'mj-button';
+  const selectedTagName = String(selectedComponent?.getEl?.()?.tagName ?? '').toLowerCase();
+  const isTextComponent = selectedType === 'mj-text' || (isHtmlMode && ['text', 'textnode', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'span', 'a'].includes(selectedType || selectedTagName));
+  const isImageComponent = selectedType === 'mj-image' || isHtmlImageComponent(selectedComponent);
+  const isButtonComponent = selectedType === 'mj-button' || (isHtmlMode && selectedTagName === 'a');
   const isDividerComponent = selectedType === 'mj-divider';
   const isSocialElement = selectedType === 'mj-social-element';
   const selectedTextLinkState = isTextComponent
@@ -3465,7 +3838,8 @@ export function LayoutTemplateEditor({
   const linkDialogSelectedText = (linkDialogContext?.selectedText ?? '').trim();
   const linkDialogBlockText = (linkDialogContext?.blockText ?? '').trim();
   const linkDialogCanUseBlockMode =
-    String(linkDialogContext?.component?.get?.('type') ?? '') === 'mj-text';
+    String(linkDialogContext?.component?.get?.('type') ?? '') === 'mj-text' ||
+    (isHtmlMode && INLINE_TEXT_EDITABLE_TYPES.has(String(linkDialogContext?.component?.get?.('type') ?? '')));
 
   const imageFileName = selectedImageSrc.split('/').pop() ?? 'image';
   const imageSize = `${selectedAttributes.width ?? selectedStyles.width ?? '-'} x ${
@@ -3482,7 +3856,14 @@ export function LayoutTemplateEditor({
               previewHeaderActions ? <div className="mr-2 flex items-center gap-2">{previewHeaderActions}</div> : null
             ) : (
               <>
-                {headerActions ? <div className="mr-2 flex items-center gap-2">{headerActions}</div> : null}
+                {headerActions ? (
+                  <div
+                    className="mr-2 flex items-center gap-2"
+                    onClickCapture={() => flushHtmlChangesRef.current()}
+                  >
+                    {headerActions}
+                  </div>
+                ) : null}
                 <button
                   type="button"
                   className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#1d718d] bg-[#0f5b76] hover:bg-[#0c6784]"
