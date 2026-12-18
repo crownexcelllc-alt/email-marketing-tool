@@ -2619,6 +2619,7 @@ export function LayoutTemplateEditor({
       'padding-bottom',
       'padding-left',
       'height',
+      'width',
       'border-radius',
       'border-color',
       'border',
@@ -2627,6 +2628,14 @@ export function LayoutTemplateEditor({
     Object.entries(updates).forEach(([key, value]) => {
       if (key === 'align') {
         styleUpdates['text-align'] = value;
+        if (String(selectedComponent.getEl?.()?.tagName ?? '').toLowerCase() === 'a') {
+          styleUpdates.display = 'block';
+          styleUpdates.width = String(
+            selectedComponent.getStyle?.().width ?? selectedComponent.getAttributes?.().width ?? 'fit-content',
+          );
+          styleUpdates['margin-left'] = value === 'right' ? 'auto' : '0';
+          styleUpdates['margin-right'] = value === 'left' ? 'auto' : value === 'right' ? '0' : 'auto';
+        }
       } else if (key === 'background-url') {
         styleUpdates['background-image'] = value ? 'url("' + value.replaceAll('"', '%22') + '")' : '';
       } else if (styleProperties.has(key)) {
@@ -3239,11 +3248,44 @@ export function LayoutTemplateEditor({
 
       editorRef.current = editor;
 
+      // GrapesJS does not provide the `move-up` command used by our custom
+      // component toolbar. Register it so the visible toolbar action reorders
+      // the selected component within its current parent.
+      editor.Commands?.add?.('move-up', {
+        run: (commandEditor: unknown) => {
+          const commandInstance = commandEditor as GrapesEditorInstance;
+          const selected = commandInstance.getSelected?.() as GrapesComponentModel | null;
+          const parent = selected?.parent?.() ?? null;
+          const siblings = parent?.components?.() as GrapesComponentCollection | null;
+          if (!selected || !parent || !siblings || selected.get?.('draggable') === false) {
+            return;
+          }
+
+          const index = siblings.indexOf(selected);
+          if (index > 0) {
+            selected.move?.(parent, { at: index - 1 });
+            commandInstance.select?.(selected);
+          }
+        },
+      });
+
       if (isHtmlMode) {
         if (initialHtml?.css) {
           editor.setStyle?.(initialHtml.css);
         }
         registerHtmlEmailBlocks(editor);
+
+        // Existing email markup is commonly built from nested tables. Make
+        // their cells valid drop targets so new blocks land in the cell under
+        // the pointer instead of falling back to the top of the email body.
+        const htmlWrapper = editor.getWrapper?.();
+        ['cell', 'div', 'section', 'article'].forEach((type) => {
+          htmlWrapper?.findType?.(type).forEach((item) => {
+            const component = item as GrapesComponentModel;
+            component.set('droppable', true);
+            component.set('sortable', true);
+          });
+        });
       }
 
       // Override component definitions to enforce GrapesJS native sorting best practices
@@ -3664,6 +3706,14 @@ export function LayoutTemplateEditor({
       editor.on('component:add', (component) => {
         const child = component as GrapesComponentModel;
         const childType = String(child.get?.('type') ?? '');
+
+        if (isHtmlMode) {
+          const tagName = String(child.getEl?.()?.tagName ?? '').toLowerCase();
+          if (['cell', 'div', 'section', 'article'].includes(childType) || ['td', 'div', 'section', 'article'].includes(tagName)) {
+            child.set('droppable', true);
+            child.set('sortable', true);
+          }
+        }
 
         normalizeComponentInteraction(child);
         normalizeLayoutStructure(child);
