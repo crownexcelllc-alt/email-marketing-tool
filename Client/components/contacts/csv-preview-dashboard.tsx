@@ -315,9 +315,9 @@ export function CsvPreviewDashboard({
             </span>
           </label>
 
-          {/* form row */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-            <div className="flex-1 space-y-1.5">
+          {/* Import settings: keep the primary fields on a shared baseline. */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)] md:items-end">
+            <div className="min-w-0 space-y-1.5">
               <label className="text-xs font-medium text-zinc-600">
                 Import name <span className="text-rose-500">*</span>
               </label>
@@ -332,7 +332,7 @@ export function CsvPreviewDashboard({
               </p>
             </div>
 
-            <div className="space-y-1.5 sm:w-64">
+            <div className="min-w-0 space-y-1.5">
               <label className="text-xs font-medium text-zinc-600">Category</label>
               <select
                 value={selectedCategory}
@@ -347,8 +347,18 @@ export function CsvPreviewDashboard({
                   </option>
                 ))}
               </select>
-              <div className="flex gap-2 pt-1">
+            </div>
+          </div>
+
+          {/* Category creation and import actions live on their own row. */}
+          <div className="flex flex-col gap-4 border-t border-zinc-200 pt-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="w-full space-y-1.5 sm:max-w-md">
+              <label className="text-xs font-medium text-zinc-600" htmlFor="new-import-category">
+                Create a category
+              </label>
+              <div className="flex gap-2">
                 <Input
+                  id="new-import-category"
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
                   onKeyDown={(event) => {
@@ -373,7 +383,7 @@ export function CsvPreviewDashboard({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
               <Button variant="outline" onClick={onCancel} disabled={isImporting}>
                 <X className="mr-1.5 h-4 w-4" />
                 Cancel

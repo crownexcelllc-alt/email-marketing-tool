@@ -36,6 +36,15 @@ export class WorkspacesService {
     });
   }
 
+  async createForAdmin(name: string, createdByUserId: string): Promise<WorkspaceDocument> {
+    const createdBy = this.toObjectId(createdByUserId, 'INVALID_OWNER_ID');
+    return this.workspaceModel.create({
+      name: name.trim(),
+      createdBy,
+      members: [],
+    });
+  }
+
   async findById(workspaceId: string): Promise<WorkspaceDocument | null> {
     if (!Types.ObjectId.isValid(workspaceId)) {
       return null;

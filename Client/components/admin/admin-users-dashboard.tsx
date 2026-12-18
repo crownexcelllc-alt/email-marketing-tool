@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   createAdminUser,
+  createAdminWorkspace,
   deleteAdminUser,
   listAdminUsers,
   listAdminWorkspaceOptions,
@@ -101,6 +102,22 @@ export function AdminUsersDashboard() {
     }
   };
 
+  const handleCreateWorkspace = async (name: string): Promise<AdminWorkspaceOption> => {
+    try {
+      const created = await createAdminWorkspace(name);
+      setWorkspaceOptions((current) =>
+        current.some((workspace) => workspace.id === created.id)
+          ? current
+          : [...current, created],
+      );
+      toast.success('Workspace created and selected.');
+      return created;
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
+      throw error;
+    }
+  };
+
   const handleUpdate = async (userId: string, input: UpdateAdminUserInput) => {
     setIsSaving(true);
 
@@ -186,6 +203,7 @@ export function AdminUsersDashboard() {
         open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
         workspaceOptions={workspaceOptions}
+        onCreateWorkspace={handleCreateWorkspace}
         onSubmit={handleCreate}
         isSubmitting={isSaving}
       />

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -20,6 +20,7 @@ interface CreateAdminUserDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceOptions: AdminWorkspaceOption[];
+  onCreateWorkspace: (name: string) => Promise<AdminWorkspaceOption>;
   onSubmit: (input: CreateAdminUserInput) => Promise<void>;
   isSubmitting: boolean;
 }
@@ -38,12 +39,15 @@ export function CreateAdminUserDialog({
   open,
   onOpenChange,
   workspaceOptions,
+  onCreateWorkspace,
   onSubmit,
   isSubmitting,
 }: CreateAdminUserDialogProps) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [showPassword, setShowPassword] = useState(false);
-  const [createNewWorkspace, setCreateNewWorkspace] = useState(false);
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [isWorkspaceFormOpen, setIsWorkspaceFormOpen] = useState(false);
+  const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
 
   const togglePermission = (value: string) => {
     setForm((prev) => ({
@@ -57,7 +61,7 @@ export function CreateAdminUserDialog({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!form.workspaceId && !createNewWorkspace) {
+    if (!form.workspaceId) {
       return;
     }
 
@@ -70,6 +74,23 @@ export function CreateAdminUserDialog({
       workspaceId: form.workspaceId || undefined,
       workspaceRole: form.workspaceId ? form.workspaceRole : undefined,
     });
+  };
+
+  const handleCreateWorkspace = async () => {
+    const name = workspaceName.trim();
+    if (name.length < 2 || isCreatingWorkspace) return;
+
+    setIsCreatingWorkspace(true);
+    try {
+      const created = await onCreateWorkspace(name);
+      setForm((prev) => ({ ...prev, workspaceId: created.id }));
+      setWorkspaceName('');
+      setIsWorkspaceFormOpen(false);
+    } catch {
+      // The dashboard reports the request failure; preserve the entered name.
+    } finally {
+      setIsCreatingWorkspace(false);
+    }
   };
 
   return (
@@ -132,36 +153,61 @@ export function CreateAdminUserDialog({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor="workspaceId">Attach to Workspace</Label>
-              <select
-                id="workspaceId"
-                className="h-10 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
-                value={form.workspaceId}
-                disabled={createNewWorkspace}
-                onChange={(e) => setForm((prev) => ({ ...prev, workspaceId: e.target.value }))}
-              >
-                <option value="">Select an existing workspace</option>
-                {workspaceOptions.map((ws) => (
-                  <option key={ws.id} value={ws.id}>
-                    {ws.name}
-                  </option>
-                ))}
-              </select>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full border-zinc-700 text-zinc-200 hover:bg-zinc-800"
-                aria-pressed={createNewWorkspace}
-                onClick={() => {
-                  setCreateNewWorkspace((current) => !current);
-                  setForm((prev) => ({ ...prev, workspaceId: '' }));
-                }}
-              >
-                {createNewWorkspace ? 'Creating a new workspace for this user' : 'Create a new workspace'}
-              </Button>
-              {!form.workspaceId && !createNewWorkspace ? (
-                <p className="text-xs text-amber-400">Select an existing workspace or explicitly choose to create one.</p>
+              <div className="flex gap-2">
+                <select
+                  id="workspaceId"
+                  className="h-10 min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
+                  value={form.workspaceId}
+                  onChange={(e) => setForm((prev) => ({ ...prev, workspaceId: e.target.value }))}
+                >
+                  <option value="">Select a workspace</option>
+                  {workspaceOptions.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.name}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10 w-10 shrink-0 border-zinc-700 p-0 text-zinc-200 hover:bg-zinc-800"
+                  title="Create workspace"
+                  aria-label="Create workspace"
+                  onClick={() => setIsWorkspaceFormOpen((open) => !open)}
+                  disabled={isSubmitting || isCreatingWorkspace}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
+              {isWorkspaceFormOpen ? (
+                <div className="flex gap-2">
+                  <Input
+                    autoFocus
+                    value={workspaceName}
+                    onChange={(event) => setWorkspaceName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        void handleCreateWorkspace();
+                      }
+                    }}
+                    placeholder="Workspace name"
+                    aria-label="Workspace name"
+                    minLength={2}
+                    maxLength={120}
+                    disabled={isCreatingWorkspace}
+                  />
+                  <Button
+                    type="button"
+                    onClick={() => void handleCreateWorkspace()}
+                    disabled={workspaceName.trim().length < 2 || isCreatingWorkspace}
+                    className="shrink-0"
+                  >
+                    {isCreatingWorkspace ? 'Saving…' : 'Save'}
+                  </Button>
+                </div>
               ) : null}
             </div>
 
@@ -171,7 +217,7 @@ export function CreateAdminUserDialog({
                 id="workspaceRole"
                 className="h-10 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 disabled:opacity-50"
                 value={form.workspaceRole}
-                disabled={!form.workspaceId || createNewWorkspace}
+                disabled={!form.workspaceId}
                 onChange={(e) =>
                   setForm((prev) => ({
                     ...prev,
@@ -236,7 +282,7 @@ export function CreateAdminUserDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting || (!form.workspaceId && !createNewWorkspace)}>
+            <Button type="submit" disabled={isSubmitting || isCreatingWorkspace || !form.workspaceId}>
               {isSubmitting ? 'Creating...' : 'Create User'}
             </Button>
           </DialogFooter>

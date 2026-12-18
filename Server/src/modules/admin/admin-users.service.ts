@@ -42,6 +42,12 @@ export class AdminUsersService {
     return workspaces.map((ws) => ({ id: ws.id, name: ws.name }));
   }
 
+  async createWorkspace(name: string, actingAdminId: string): Promise<AdminWorkspaceOption> {
+    const workspace = await this.workspacesService.createForAdmin(name, actingAdminId);
+
+    return { id: workspace.id, name: workspace.name };
+  }
+
   async createUser(dto: CreateAdminUserDto, actingAdminId: string): Promise<AdminUserResponse> {
     const email = dto.email.trim().toLowerCase();
     const existing = await this.usersService.findByEmail(email);
