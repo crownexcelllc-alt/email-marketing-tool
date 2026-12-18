@@ -1245,9 +1245,7 @@ function getElementAttributes(element: Element | null): Record<string, string> {
 function parseHtmlTemplate(input: string): { shell: HtmlDocumentShell; body: string; css: string } {
   const source = input.trim();
   if (!source) return { shell: EMPTY_HTML_SHELL, body: '', css: '' };
-  if (!/<(?:html|body)[\s>]|<!doctype\s+html/i.test(source)) {
-    return { shell: EMPTY_HTML_SHELL, body: source, css: '' };
-  }
+  const isDocument = /<(?:html|body)[\s>]|<!doctype\s+html/i.test(source);
 
   const doc = new DOMParser().parseFromString(source, 'text/html');
   const styles: string[] = [];
@@ -1255,15 +1253,30 @@ function parseHtmlTemplate(input: string): { shell: HtmlDocumentShell; body: str
     if (style.textContent?.trim()) styles.push(style.textContent.trim());
     style.remove();
   });
-  const scripts = Array.from(doc.body.querySelectorAll('script'), (script) => script.outerHTML);
-  doc.body.querySelectorAll('script').forEach((script) => script.remove());
+  const scripts = isDocument
+    ? Array.from(doc.body.querySelectorAll('script'), (script) => script.outerHTML)
+    : [];
+  if (isDocument) {
+    doc.body.querySelectorAll('script').forEach((script) => script.remove());
+  }
+
+  // Pasted email fragments can contain styles in their body instead of a full
+  // document head. Preserve linked stylesheets too, so the canvas and preview
+  // use the same CSS regardless of the input format.
+  const stylesheetLinks = Array.from(
+    doc.querySelectorAll('link[rel~="stylesheet"][href]'),
+    (link) => link.outerHTML,
+  );
+  const headHtml = isDocument
+    ? [doc.head.innerHTML.trim(), ...scripts].filter(Boolean).join('\n')
+    : stylesheetLinks.join('\n');
 
   return {
     shell: {
-      isDocument: true,
-      headHtml: [doc.head.innerHTML.trim(), ...scripts].filter(Boolean).join('\n'),
-      htmlAttributes: getElementAttributes(doc.documentElement),
-      bodyAttributes: getElementAttributes(doc.body),
+      isDocument,
+      headHtml,
+      htmlAttributes: isDocument ? getElementAttributes(doc.documentElement) : {},
+      bodyAttributes: isDocument ? getElementAttributes(doc.body) : {},
     },
     body: doc.body.innerHTML.trim(),
     css: styles.join('\n'),
@@ -1312,7 +1325,7 @@ function formatHtmlAttributes(attributes: Record<string, string>): string {
 
 function serializeHtmlTemplate(shell: HtmlDocumentShell, body: string, css: string): string {
   const styleTag = css.trim() ? '<style>\n' + css.trim() + '\n</style>' : '';
-  if (!shell.isDocument) return [body.trim(), styleTag].filter(Boolean).join('\n');
+  if (!shell.isDocument) return [shell.headHtml.trim(), body.trim(), styleTag].filter(Boolean).join('\n');
 
   const head = [
     /<meta[^>]+charset/i.test(shell.headHtml) ? '' : '<meta charset="utf-8" />',
