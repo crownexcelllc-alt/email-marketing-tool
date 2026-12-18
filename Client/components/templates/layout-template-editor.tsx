@@ -1270,6 +1270,36 @@ function parseHtmlTemplate(input: string): { shell: HtmlDocumentShell; body: str
   };
 }
 
+function getHtmlStylesheetResources(headHtml: string): Array<Record<string, string>> {
+  if (!headHtml.trim()) {
+    return [];
+  }
+
+  const headDocument = new DOMParser().parseFromString(
+    '<!doctype html><html><head>' + headHtml + '</head><body></body></html>',
+    'text/html',
+  );
+
+  return Array.from(headDocument.head.querySelectorAll('link[rel~="stylesheet"][href]'), (link) =>
+    Object.fromEntries(Array.from(link.attributes, (attribute) => [attribute.name, attribute.value])),
+  );
+}
+
+function applyHtmlCanvasAttributes(element: HTMLElement, attributes: Record<string, string>): void {
+  Object.entries(attributes).forEach(([name, value]) => {
+    if (/^on/i.test(name)) {
+      return;
+    }
+
+    if (name.toLowerCase() === 'class') {
+      element.classList.add(...value.split(/\s+/).filter(Boolean));
+      return;
+    }
+
+    element.setAttribute(name, value);
+  });
+}
+
 function escapeHtmlAttribute(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
@@ -3116,6 +3146,9 @@ export function LayoutTemplateEditor({
           ? ((grapesMjmlModule.default ?? grapesMjmlModule) as unknown)
           : null;
         const initialHtml = isHtmlMode ? parseHtmlTemplate(initialHtmlRef.current) : null;
+        const htmlStylesheetResources = initialHtml
+          ? getHtmlStylesheetResources(initialHtml.shell.headHtml)
+          : [];
         if (initialHtml) {
           htmlShellRef.current = initialHtml.shell;
         }
@@ -3151,6 +3184,12 @@ export function LayoutTemplateEditor({
             autoAdd: true,
             uploadFile: grapesTemplateImageAssetUpload,
           },
+          canvas: isHtmlMode
+            ? {
+                frameStyle: initialHtml?.css ?? '',
+                styles: htmlStylesheetResources,
+              }
+            : undefined,
           style: isHtmlMode ? initialHtml?.css ?? '' : undefined,
           plugins: isHtmlMode ? [enableHtmlEmailDropTargets] : [
             (instance: unknown) =>
@@ -3669,6 +3708,11 @@ export function LayoutTemplateEditor({
         // Inject empty space dropzone placeholders
         const frameDoc = editor.Canvas?.getDocument?.();
         if (frameDoc) {
+          if (isHtmlMode && initialHtml) {
+            applyHtmlCanvasAttributes(frameDoc.documentElement, initialHtml.shell.htmlAttributes);
+            applyHtmlCanvasAttributes(frameDoc.body, initialHtml.shell.bodyAttributes);
+          }
+
           const style = frameDoc.createElement('style');
           style.innerHTML = `
             /* Show placeholder min-height for empty sections/columns during drag and drop */
