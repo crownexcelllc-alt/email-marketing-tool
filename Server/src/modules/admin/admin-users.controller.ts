@@ -16,7 +16,6 @@ import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminUsersService } from './admin-users.service';
 import { CreateAdminUserDto } from './dto/create-admin-user.dto';
-import { CreateAdminWorkspaceDto } from './dto/create-admin-workspace.dto';
 import { ResetAdminUserPasswordDto } from './dto/reset-admin-user-password.dto';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
 import { SuperAdminGuard } from './guards/super-admin.guard';
@@ -41,13 +40,9 @@ export class AdminUsersController {
     return this.adminUsersService.listWorkspaceOptions();
   }
 
-  @Post('workspaces')
-  @HttpCode(HttpStatus.CREATED)
-  createWorkspace(
-    @Body() dto: CreateAdminWorkspaceDto,
-    @CurrentUser() authUser: AuthUser,
-  ): Promise<AdminWorkspaceOption> {
-    return this.adminUsersService.createWorkspace(dto.name, authUser.sub);
+  @Delete('workspaces/:id')
+  deleteWorkspace(@Param('id', ParseObjectIdPipe) id: string): Promise<{ status: string }> {
+    return this.adminUsersService.deleteWorkspace(id).then(() => ({ status: 'DELETED' }));
   }
 
   @Post()

@@ -31,6 +31,7 @@ export interface CreateAdminUserInput {
   permissions?: string[];
   workspaceId?: string;
   workspaceRole?: WorkspaceRole;
+  workspaceName?: string;
 }
 
 export interface UpdateAdminUserInput {

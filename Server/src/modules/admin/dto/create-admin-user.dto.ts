@@ -52,4 +52,12 @@ export class CreateAdminUserDto {
   @IsOptional()
   @IsEnum(WorkspaceRole)
   readonly workspaceRole?: WorkspaceRole;
+
+  /** Create a new workspace for this user instead of attaching to an existing one. */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  readonly workspaceName?: string;
 }

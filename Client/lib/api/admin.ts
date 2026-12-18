@@ -14,11 +14,10 @@ export async function listAdminWorkspaceOptions(): Promise<AdminWorkspaceOption[
   return apiRequest<AdminWorkspaceOption[]>({ method: 'GET', url: '/admin/users/workspaces' });
 }
 
-export async function createAdminWorkspace(name: string): Promise<AdminWorkspaceOption> {
-  return apiRequest<AdminWorkspaceOption, { name: string }>({
-    method: 'POST',
-    url: '/admin/users/workspaces',
-    data: { name },
+export async function deleteAdminWorkspace(id: string): Promise<void> {
+  await apiRequest<{ status: string }>({
+    method: 'DELETE',
+    url: `/admin/users/workspaces/${id}`,
   });
 }
 

@@ -42,13 +42,18 @@ export class AdminUsersService {
     return workspaces.map((ws) => ({ id: ws.id, name: ws.name }));
   }
 
-  async createWorkspace(name: string, actingAdminId: string): Promise<AdminWorkspaceOption> {
-    const workspace = await this.workspacesService.createForAdmin(name, actingAdminId);
-
-    return { id: workspace.id, name: workspace.name };
+  async deleteWorkspace(workspaceId: string): Promise<void> {
+    await this.workspacesService.deleteIfEmpty(workspaceId);
   }
 
   async createUser(dto: CreateAdminUserDto, actingAdminId: string): Promise<AdminUserResponse> {
+    if (dto.workspaceId && dto.workspaceName) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'WORKSPACE_SELECTION_CONFLICT',
+        'Choose an existing workspace or enter a new workspace name, not both.',
+      );
+    }
     const email = dto.email.trim().toLowerCase();
     const existing = await this.usersService.findByEmail(email);
     if (existing) {
@@ -94,6 +99,7 @@ export class AdminUsersService {
         const workspace = await this.workspacesService.createDefaultWorkspaceForUser({
           ownerUserId: user.id,
           ownerFullName: user.fullName,
+          name: dto.workspaceName,
         });
         const updated = await this.usersService.assignDefaultWorkspace(
           user.id,

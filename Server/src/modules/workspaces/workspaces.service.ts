@@ -36,21 +36,33 @@ export class WorkspacesService {
     });
   }
 
-  async createForAdmin(name: string, createdByUserId: string): Promise<WorkspaceDocument> {
-    const createdBy = this.toObjectId(createdByUserId, 'INVALID_OWNER_ID');
-    return this.workspaceModel.create({
-      name: name.trim(),
-      createdBy,
-      members: [],
-    });
-  }
-
   async findById(workspaceId: string): Promise<WorkspaceDocument | null> {
     if (!Types.ObjectId.isValid(workspaceId)) {
       return null;
     }
 
     return this.workspaceModel.findById(workspaceId).exec();
+  }
+
+  async deleteIfEmpty(workspaceId: string): Promise<void> {
+    const result = await this.workspaceModel
+      .deleteOne({
+        _id: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+        members: { $size: 0 },
+      })
+      .exec();
+
+    if (result.deletedCount === 0) {
+      const workspace = await this.findById(workspaceId);
+      if (!workspace) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
+      }
+      throw new AppException(
+        HttpStatus.CONFLICT,
+        'WORKSPACE_NOT_EMPTY',
+        'Remove all workspace members before deleting this workspace.',
+      );
+    }
   }
 
   /** All workspaces, newest first — for the Super Admin panel's workspace picker. */

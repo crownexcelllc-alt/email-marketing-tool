@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   createAdminUser,
-  createAdminWorkspace,
+  deleteAdminWorkspace,
   deleteAdminUser,
   listAdminUsers,
   listAdminWorkspaceOptions,
@@ -51,6 +51,7 @@ export function AdminUsersDashboard() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingWorkspaceId, setDeletingWorkspaceId] = useState<string | null>(null);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [resettingUser, setResettingUser] = useState<AdminUser | null>(null);
 
@@ -102,22 +103,6 @@ export function AdminUsersDashboard() {
     }
   };
 
-  const handleCreateWorkspace = async (name: string): Promise<AdminWorkspaceOption> => {
-    try {
-      const created = await createAdminWorkspace(name);
-      setWorkspaceOptions((current) =>
-        current.some((workspace) => workspace.id === created.id)
-          ? current
-          : [...current, created],
-      );
-      toast.success('Workspace created and selected.');
-      return created;
-    } catch (error: unknown) {
-      toast.error(getErrorMessage(error));
-      throw error;
-    }
-  };
-
   const handleUpdate = async (userId: string, input: UpdateAdminUserInput) => {
     setIsSaving(true);
 
@@ -166,6 +151,24 @@ export function AdminUsersDashboard() {
     }
   };
 
+  const handleDeleteWorkspace = async (workspace: AdminWorkspaceOption) => {
+    const confirmed = window.confirm(
+      `Delete workspace "${workspace.name}"? Only empty workspaces can be deleted.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingWorkspaceId(workspace.id);
+    try {
+      await deleteAdminWorkspace(workspace.id);
+      toast.success('Workspace deleted.');
+      await loadUsers();
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setDeletingWorkspaceId(null);
+    }
+  };
+
   return (
     <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -198,12 +201,45 @@ export function AdminUsersDashboard() {
         </CardContent>
       </Card>
 
+      <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
+        <CardHeader>
+          <CardTitle className="text-base">Workspaces</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {workspaceOptions.length === 0 ? (
+            <p className="text-sm text-zinc-500">No workspaces found.</p>
+          ) : (
+            <div className="space-y-2">
+              {workspaceOptions.map((workspace) => (
+                <div
+                  key={workspace.id}
+                  className="flex items-center justify-between rounded-md border border-zinc-800 bg-zinc-950/40 px-3 py-2"
+                >
+                  <span className="truncate text-sm text-zinc-200">{workspace.name}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="text-zinc-500 hover:bg-red-950/40 hover:text-red-300"
+                    aria-label={`Delete workspace ${workspace.name}`}
+                    title="Delete empty workspace"
+                    disabled={deletingWorkspaceId === workspace.id}
+                    onClick={() => void handleDeleteWorkspace(workspace)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       <CreateAdminUserDialog
         key={isCreateOpen ? 'create-open' : 'create-closed'}
         open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
         workspaceOptions={workspaceOptions}
-        onCreateWorkspace={handleCreateWorkspace}
         onSubmit={handleCreate}
         isSubmitting={isSaving}
       />

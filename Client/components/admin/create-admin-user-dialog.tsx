@@ -20,7 +20,6 @@ interface CreateAdminUserDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceOptions: AdminWorkspaceOption[];
-  onCreateWorkspace: (name: string) => Promise<AdminWorkspaceOption>;
   onSubmit: (input: CreateAdminUserInput) => Promise<void>;
   isSubmitting: boolean;
 }
@@ -39,7 +38,6 @@ export function CreateAdminUserDialog({
   open,
   onOpenChange,
   workspaceOptions,
-  onCreateWorkspace,
   onSubmit,
   isSubmitting,
 }: CreateAdminUserDialogProps) {
@@ -47,7 +45,6 @@ export function CreateAdminUserDialog({
   const [showPassword, setShowPassword] = useState(false);
   const [workspaceName, setWorkspaceName] = useState('');
   const [isWorkspaceFormOpen, setIsWorkspaceFormOpen] = useState(false);
-  const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
 
   const togglePermission = (value: string) => {
     setForm((prev) => ({
@@ -61,7 +58,8 @@ export function CreateAdminUserDialog({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!form.workspaceId) {
+    const newWorkspaceName = workspaceName.trim();
+    if (!form.workspaceId && newWorkspaceName.length < 2) {
       return;
     }
 
@@ -73,24 +71,8 @@ export function CreateAdminUserDialog({
       permissions: form.isSuperAdmin ? undefined : form.permissions,
       workspaceId: form.workspaceId || undefined,
       workspaceRole: form.workspaceId ? form.workspaceRole : undefined,
+      workspaceName: newWorkspaceName || undefined,
     });
-  };
-
-  const handleCreateWorkspace = async () => {
-    const name = workspaceName.trim();
-    if (name.length < 2 || isCreatingWorkspace) return;
-
-    setIsCreatingWorkspace(true);
-    try {
-      const created = await onCreateWorkspace(name);
-      setForm((prev) => ({ ...prev, workspaceId: created.id }));
-      setWorkspaceName('');
-      setIsWorkspaceFormOpen(false);
-    } catch {
-      // The dashboard reports the request failure; preserve the entered name.
-    } finally {
-      setIsCreatingWorkspace(false);
-    }
   };
 
   return (
@@ -160,7 +142,13 @@ export function CreateAdminUserDialog({
                   id="workspaceId"
                   className="h-10 min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
                   value={form.workspaceId}
-                  onChange={(e) => setForm((prev) => ({ ...prev, workspaceId: e.target.value }))}
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, workspaceId: e.target.value }));
+                    if (e.target.value) {
+                      setWorkspaceName('');
+                      setIsWorkspaceFormOpen(false);
+                    }
+                  }}
                 >
                   <option value="">Select a workspace</option>
                   {workspaceOptions.map((ws) => (
@@ -175,8 +163,16 @@ export function CreateAdminUserDialog({
                   className="h-10 w-10 shrink-0 border-zinc-700 p-0 text-zinc-200 hover:bg-zinc-800"
                   title="Create workspace"
                   aria-label="Create workspace"
-                  onClick={() => setIsWorkspaceFormOpen((open) => !open)}
-                  disabled={isSubmitting || isCreatingWorkspace}
+                  onClick={() => {
+                    setIsWorkspaceFormOpen((open) => {
+                      const nextOpen = !open;
+                      if (nextOpen) {
+                        setForm((prev) => ({ ...prev, workspaceId: '' }));
+                      }
+                      return nextOpen;
+                    });
+                  }}
+                  disabled={isSubmitting}
                 >
                   <Plus className="h-4 w-4" />
                 </Button>
@@ -187,26 +183,11 @@ export function CreateAdminUserDialog({
                     autoFocus
                     value={workspaceName}
                     onChange={(event) => setWorkspaceName(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        void handleCreateWorkspace();
-                      }
-                    }}
                     placeholder="Workspace name"
                     aria-label="Workspace name"
                     minLength={2}
                     maxLength={120}
-                    disabled={isCreatingWorkspace}
                   />
-                  <Button
-                    type="button"
-                    onClick={() => void handleCreateWorkspace()}
-                    disabled={workspaceName.trim().length < 2 || isCreatingWorkspace}
-                    className="shrink-0"
-                  >
-                    {isCreatingWorkspace ? 'Saving…' : 'Save'}
-                  </Button>
                 </div>
               ) : null}
             </div>
@@ -282,7 +263,10 @@ export function CreateAdminUserDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting || isCreatingWorkspace || !form.workspaceId}>
+            <Button
+              type="submit"
+              disabled={isSubmitting || (!form.workspaceId && workspaceName.trim().length < 2)}
+            >
               {isSubmitting ? 'Creating...' : 'Create User'}
             </Button>
           </DialogFooter>
