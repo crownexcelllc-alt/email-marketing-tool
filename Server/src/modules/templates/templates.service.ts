@@ -8,6 +8,7 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { Contact } from '../contacts/schemas/contact.schema';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 import { ListProviderTemplatesDto } from './dto/list-provider-templates.dto';
 import {
   TemplateChannelType,
@@ -70,7 +71,8 @@ export class TemplatesService {
   private readonly templateListCacheTtlMs = 15 * 60 * 1000;
   private readonly templateDetailCacheTtlMs = 30 * 60 * 1000;
 
-  private mjmlTemplateListCache: { expiresAt: number; items: MjmlTemplateCatalogEntry[] } | null = null;
+  private mjmlTemplateListCache: { expiresAt: number; items: MjmlTemplateCatalogEntry[] } | null =
+    null;
   private readonly mjmlTemplateDetailCache = new Map<
     string,
     { expiresAt: number; detail: ProviderTemplateDetailResponse }
@@ -109,6 +111,7 @@ export class TemplatesService {
 
     const template = new this.templateModel({
       workspaceId: this.toObjectId(workspaceId),
+      createdBy: this.toObjectId(authUser.sub),
       name: dto.name.trim(),
       channelType: dto.channelType,
       category: dto.category,
@@ -157,6 +160,8 @@ export class TemplatesService {
     const filter: Record<string, unknown> = {
       workspaceId: this.toObjectId(workspaceId),
     };
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    appendOwnerScope(filter, access.dataAccess.templates, authUser.sub);
 
     if (query.channelType) {
       filter.channelType = query.channelType;
@@ -235,7 +240,8 @@ export class TemplatesService {
         renderMode: settings.renderMode,
         apiReachable,
         fallbackToLocal: false,
-        message: 'MJML API-only mode is enabled but MJML_API_APP_ID / MJML_API_SECRET_KEY are missing.',
+        message:
+          'MJML API-only mode is enabled but MJML_API_APP_ID / MJML_API_SECRET_KEY are missing.',
       };
     }
 
@@ -247,7 +253,8 @@ export class TemplatesService {
         renderMode: settings.renderMode,
         apiReachable,
         fallbackToLocal: true,
-        message: 'Provider is enabled. Running in local renderer mode because MJML API credentials are not set.',
+        message:
+          'Provider is enabled. Running in local renderer mode because MJML API credentials are not set.',
       };
     }
 
@@ -310,7 +317,11 @@ export class TemplatesService {
     const catalog = await this.getCachedMjmlTemplateList();
     const match = catalog.find((item) => item.templateId === templateId);
     if (!match) {
-      throw new AppException(HttpStatus.NOT_FOUND, 'MJML_TEMPLATE_NOT_FOUND', 'Template not found in provider library');
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'MJML_TEMPLATE_NOT_FOUND',
+        'Template not found in provider library',
+      );
     }
 
     const mjml = await this.fetchRawTemplate(match.sourcePath);
@@ -472,7 +483,7 @@ export class TemplatesService {
     const workspaceId = await this.resolveWorkspaceId(authUser);
     const template = await this.findOwnedTemplate(id, authUser);
 
-    const sampleData = await this.resolveSampleData(workspaceId, dto);
+    const sampleData = await this.resolveSampleData(workspaceId, dto, authUser);
     sampleData.template = {
       id: template._id.toString(),
       name: template.name,
@@ -485,6 +496,7 @@ export class TemplatesService {
   private async resolveSampleData(
     workspaceId: string,
     dto: PreviewTemplateDto,
+    authUser: AuthUser,
   ): Promise<Record<string, unknown>> {
     const defaultSample: Record<string, unknown> = {
       // Top-level contact fields
@@ -492,7 +504,7 @@ export class TemplatesService {
       lastName: 'Johnson',
       fullName: 'Alex Johnson',
       email: 'alex@example.com',
-      phone: '+15550001111',      // "Mobile" field in Add Contact form
+      phone: '+15550001111', // "Mobile" field in Add Contact form
       company: 'Acme Inc',
       category: 'vip',
       labels: ['beta'],
@@ -503,7 +515,7 @@ export class TemplatesService {
       designation: 'Manager',
       department: 'Marketing',
       city: 'Lahore',
-      leadSource: 'Website Registration',  // "Source" field in Add Contact form
+      leadSource: 'Website Registration', // "Source" field in Add Contact form
       customFields: {
         country: 'Pakistan',
         telephone: '+15550003333',
@@ -523,13 +535,13 @@ export class TemplatesService {
     let contactSample: Record<string, unknown> = {};
 
     if (dto.contactId) {
-      const contact = await this.contactModel
-        .findOne({
-          _id: this.toObjectId(dto.contactId),
-          workspaceId: this.toObjectId(workspaceId),
-        })
-        .lean()
-        .exec();
+      const contactFilter: Record<string, unknown> = {
+        _id: this.toObjectId(dto.contactId),
+        workspaceId: this.toObjectId(workspaceId),
+      };
+      const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+      appendOwnerScope(contactFilter, access.dataAccess.contacts, authUser.sub);
+      const contact = await this.contactModel.findOne(contactFilter).lean().exec();
 
       if (!contact) {
         throw new AppException(HttpStatus.NOT_FOUND, 'CONTACT_NOT_FOUND', 'Contact not found');
@@ -541,7 +553,7 @@ export class TemplatesService {
         lastName: contact.lastName,
         fullName: contact.fullName,
         email: contact.email,
-        phone: contact.phone,   // "Mobile" field in Add Contact form
+        phone: contact.phone, // "Mobile" field in Add Contact form
         company: contact.company,
         category: contact.category,
         labels: contact.labels,
@@ -552,7 +564,7 @@ export class TemplatesService {
         designation: contact.customFields?.designation ?? '',
         department: contact.customFields?.department ?? '',
         city: contact.customFields?.city ?? '',
-        leadSource: contact.customFields?.leadSource ?? '',  // "Source" field in Add Contact form
+        leadSource: contact.customFields?.leadSource ?? '', // "Source" field in Add Contact form
         customFields: contact.customFields,
       };
     }
@@ -735,13 +747,14 @@ export class TemplatesService {
 
   private async findOwnedTemplate(id: string, authUser: AuthUser): Promise<TemplateDocument> {
     const workspaceId = await this.resolveWorkspaceId(authUser);
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const filter: Record<string, unknown> = {
+      _id: this.toObjectId(id),
+      workspaceId: this.toObjectId(workspaceId),
+    };
+    appendOwnerScope(filter, access.dataAccess.templates, authUser.sub);
 
-    const template = await this.templateModel
-      .findOne({
-        _id: this.toObjectId(id),
-        workspaceId: this.toObjectId(workspaceId),
-      })
-      .exec();
+    const template = await this.templateModel.findOne(filter).exec();
 
     if (!template) {
       throw new AppException(HttpStatus.NOT_FOUND, 'TEMPLATE_NOT_FOUND', 'Template not found');
@@ -767,6 +780,7 @@ export class TemplatesService {
     if (!workspace) {
       throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
     }
+    await this.workspacesService.getMemberDataAccess(authUser.workspaceId, authUser.sub);
 
     return authUser.workspaceId;
   }
@@ -939,7 +953,10 @@ export class TemplatesService {
       .filter((item): item is MjmlTemplateCatalogEntry => Boolean(item));
   }
 
-  private mapLocalTemplateEntry(rootDir: string, folderName: string): MjmlTemplateCatalogEntry | null {
+  private mapLocalTemplateEntry(
+    rootDir: string,
+    folderName: string,
+  ): MjmlTemplateCatalogEntry | null {
     const mjmlPath = join(rootDir, folderName, 'index.mjml');
     if (!existsSync(mjmlPath)) {
       return null;
@@ -1097,16 +1114,13 @@ export class TemplatesService {
       errors?: unknown[];
     };
 
-    type MjmlCompiler = (
-      input: string,
-      options?: Record<string, unknown>,
-    ) => MjmlCompilerResult;
+    type MjmlCompiler = (input: string, options?: Record<string, unknown>) => MjmlCompilerResult;
 
     let compiler: MjmlCompiler | null = null;
 
     try {
       const required = require('mjml') as MjmlCompiler | { default?: MjmlCompiler };
-      compiler = typeof required === 'function' ? required : required.default ?? null;
+      compiler = typeof required === 'function' ? required : (required.default ?? null);
     } catch {
       throw new AppException(
         HttpStatus.SERVICE_UNAVAILABLE,
@@ -1150,7 +1164,8 @@ export class TemplatesService {
       }
 
       const record = entry as Record<string, unknown>;
-      const message = this.toStringValue(record.message) || this.toStringValue(record.formattedMessage);
+      const message =
+        this.toStringValue(record.message) || this.toStringValue(record.formattedMessage);
       if (!message) {
         continue;
       }
@@ -1204,8 +1219,30 @@ export class TemplatesService {
     const haystack = source.replace(/https?:\/\/\S+/gi, ' ').toLowerCase();
     const keywordMap: Record<string, string[]> = {
       business: ['business', 'corporate', 'agency', 'consulting', 'finance'],
-      ecommerce: ['ecommerce', 'e-commerce', 'store', 'retail', 'marketplace', 'fashion', 'jewelry', 'watch', 'product', 'shop now'],
-      restaurant: ['food', 'restaurant', 'kitchen', 'cafe', 'bakery', 'catering', 'burger', 'dinner', 'cocktail', 'menu'],
+      ecommerce: [
+        'ecommerce',
+        'e-commerce',
+        'store',
+        'retail',
+        'marketplace',
+        'fashion',
+        'jewelry',
+        'watch',
+        'product',
+        'shop now',
+      ],
+      restaurant: [
+        'food',
+        'restaurant',
+        'kitchen',
+        'cafe',
+        'bakery',
+        'catering',
+        'burger',
+        'dinner',
+        'cocktail',
+        'menu',
+      ],
       education: ['education', 'school', 'course', 'academy', 'learning', 'university'],
       holiday: [
         'holiday',
@@ -1219,7 +1256,20 @@ export class TemplatesService {
         'fathers day',
       ],
       travel: ['travel', 'tourism', 'hotel', 'trip', 'vacation', 'flight', 'destination'],
-      other: ['general', 'newsletter', 'update', 'announcement', 'health', 'healthcare', 'medical', 'medicine', 'clinic', 'doctor', 'hospital', 'wellness'],
+      other: [
+        'general',
+        'newsletter',
+        'update',
+        'announcement',
+        'health',
+        'healthcare',
+        'medical',
+        'medicine',
+        'clinic',
+        'doctor',
+        'hospital',
+        'wellness',
+      ],
     };
 
     for (const [category, keywords] of Object.entries(keywordMap)) {

@@ -13,6 +13,7 @@ import { ContactActivity } from '../tracking/schemas/contact-activity.schema';
 import { TrackingEvent } from '../tracking/schemas/tracking-event.schema';
 import { WhatsappWebhookEvent } from '../webhooks/schemas/whatsapp-webhook-event.schema';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 import { HistoryEventSource } from './constants/history.enums';
 import { ListHistoryDto } from './dto/list-history.dto';
 import { HistoryEventResponse, HistoryListResponse } from './types/history.response';
@@ -79,14 +80,16 @@ export class HistoryService {
     const workspaceObjectId = scope.workspaceId;
     const contactObjectId = this.toObjectId(contactId, 'INVALID_CONTACT_ID');
 
-    const contact = await this.contactModel
-      .findOne({
-        _id: contactObjectId,
-        workspaceId: workspaceObjectId,
-      })
-      .select('_id')
-      .lean()
-      .exec();
+    const contactFilter: Record<string, unknown> = {
+      _id: contactObjectId,
+      workspaceId: workspaceObjectId,
+    };
+    const access = await this.workspacesService.getMemberDataAccess(
+      workspaceObjectId.toString(),
+      authUser.sub,
+    );
+    appendOwnerScope(contactFilter, access.dataAccess.contacts, authUser.sub);
+    const contact = await this.contactModel.findOne(contactFilter).select('_id').lean().exec();
 
     if (!contact) {
       throw new AppException(HttpStatus.NOT_FOUND, 'CONTACT_NOT_FOUND', 'Contact not found');

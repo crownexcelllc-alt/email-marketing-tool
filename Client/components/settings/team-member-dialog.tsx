@@ -14,7 +14,29 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ALL_PERMISSIONS_WILDCARD } from '@/lib/constants/permissions';
-import type { AddTeamMemberInput, TeamMember, UpdateTeamMemberInput } from '@/lib/types/team';
+import type {
+  AddTeamMemberInput,
+  TeamMember,
+  UpdateTeamMemberInput,
+  WorkspaceDataAccess,
+  WorkspaceDataScope,
+} from '@/lib/types/team';
+
+const DATA_ACCESS_OPTIONS = [
+  { key: 'campaigns', label: 'Campaigns' },
+  { key: 'contacts', label: 'Contacts' },
+  { key: 'senderAccounts', label: 'Sender emails' },
+  { key: 'templates', label: 'Templates' },
+] as const;
+
+function defaultDataAccess(role: 'admin' | 'member'): WorkspaceDataAccess {
+  return {
+    campaigns: role === 'member' ? 'own' : 'all',
+    contacts: 'all',
+    senderAccounts: 'all',
+    templates: 'all',
+  };
+}
 
 interface TeamMemberDialogProps {
   open: boolean;
@@ -42,6 +64,9 @@ export function TeamMemberDialog({
   const [role, setRole] = useState<'admin' | 'member'>(
     member?.role === 'admin' ? 'admin' : 'member',
   );
+  const [dataAccess, setDataAccess] = useState<WorkspaceDataAccess>(
+    member?.dataAccess ?? defaultDataAccess(member?.role === 'admin' ? 'admin' : 'member'),
+  );
   const [fullAccess, setFullAccess] = useState(
     member ? member.permissions.includes(ALL_PERMISSIONS_WILDCARD) : true,
   );
@@ -66,6 +91,7 @@ export function TeamMemberDialog({
       await onUpdate(member.id, {
         role,
         permissions: chosenPermissions,
+        dataAccess,
         status: isDisabled ? 'disabled' : 'active',
       });
       return;
@@ -77,6 +103,7 @@ export function TeamMemberDialog({
       password,
       role,
       permissions: chosenPermissions,
+      dataAccess,
     });
   };
 
@@ -155,6 +182,39 @@ export function TeamMemberDialog({
             permissions={permissions}
             onPermissionsChange={setPermissions}
           />
+
+          <div className="space-y-2 rounded-lg border border-border bg-muted/50 p-3">
+            <div>
+              <Label>Data visibility</Label>
+              <p className="text-xs text-muted-foreground">
+                Choose whether they see their own records or all records in this workspace.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {DATA_ACCESS_OPTIONS.map(({ key, label }) => (
+                <div key={key} className="space-y-1">
+                  <Label htmlFor={'team-data-' + key} className="text-xs text-muted-foreground">
+                    {label}
+                  </Label>
+                  <select
+                    id={'team-data-' + key}
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                    value={dataAccess[key]}
+                    onChange={(event) =>
+                      setDataAccess((current) => ({
+                        ...current,
+                        [key]: event.target.value as WorkspaceDataScope,
+                      }))
+                    }
+                    disabled={isSubmitting}
+                  >
+                    <option value="own">Own only</option>
+                    <option value="all">All workspace data</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+          </div>
 
           {member ? (
             <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3">

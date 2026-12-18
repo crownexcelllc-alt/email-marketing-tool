@@ -1,9 +1,12 @@
+import type { WorkspaceDataAccess } from './team';
+
 export type WorkspaceRole = 'owner' | 'admin' | 'member';
 
 export interface AdminUserWorkspaceSummary {
   workspaceId: string;
   workspaceName: string;
   role: WorkspaceRole;
+  dataAccess: WorkspaceDataAccess;
 }
 
 export interface AdminUser {

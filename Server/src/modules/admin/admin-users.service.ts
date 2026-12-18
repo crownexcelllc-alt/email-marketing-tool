@@ -10,6 +10,11 @@ import {
 import { UserAccountStatus, UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
 import { WorkspaceRole } from '../workspaces/constants/workspace-role.enum';
+import {
+  resolveWorkspaceDataAccess,
+  WorkspaceDataAccess,
+} from '../workspaces/constants/workspace-data-access';
+import { WorkspaceDocument } from '../workspaces/schemas/workspace.schema';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { CreateAdminUserDto } from './dto/create-admin-user.dto';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
@@ -35,9 +40,9 @@ export class AdminUsersService {
       this.workspacesService.listAll(),
     ]);
 
-    const workspaceNameById = new Map(workspaces.map((ws) => [ws.id, ws.name]));
+    const workspaceById = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
 
-    return users.map((user) => this.toResponse(user, workspaceNameById));
+    return users.map((user) => this.toResponse(user, workspaceById));
   }
 
   async listWorkspaceOptions(): Promise<AdminWorkspaceOption[]> {
@@ -53,6 +58,7 @@ export class AdminUsersService {
     userId: string,
     workspaceId: string,
     role: WorkspaceRole,
+    requestedDataAccess?: Partial<WorkspaceDataAccess>,
   ): Promise<void> {
     const [user, workspace] = await Promise.all([
       this.usersService.findById(userId),
@@ -81,6 +87,20 @@ export class AdminUsersService {
 
     const userObjectId = new Types.ObjectId(userId);
     const workspaceObjectId = new Types.ObjectId(workspaceId);
+    const currentMember = workspace.members.find((member) => member.userId.toString() === userId);
+    if (!currentMember) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'WORKSPACE_MEMBERSHIP_NOT_FOUND',
+        'The user must be a member of the selected workspace before changing their role.',
+      );
+    }
+    const dataAccess = requestedDataAccess
+      ? {
+          ...resolveWorkspaceDataAccess(currentMember.role, currentMember.dataAccess),
+          ...requestedDataAccess,
+        }
+      : undefined;
     const session = await this.connection.startSession();
     try {
       await session.withTransaction(async () => {
@@ -91,13 +111,16 @@ export class AdminUsersService {
             { $set: { 'workspaces.$.role': role } },
             { session },
           );
-        const workspaceUpdate = await this.connection
-          .collection('workspaces')
-          .updateOne(
-            { _id: workspaceObjectId, 'members.userId': userObjectId },
-            { $set: { 'members.$.role': role } },
-            { session },
-          );
+        const workspaceUpdate = await this.connection.collection('workspaces').updateOne(
+          { _id: workspaceObjectId, 'members.userId': userObjectId },
+          {
+            $set: {
+              'members.$.role': role,
+              ...(dataAccess ? { 'members.$.dataAccess': dataAccess } : {}),
+            },
+          },
+          { session },
+        );
 
         if (userUpdate.matchedCount !== 1 || workspaceUpdate.matchedCount !== 1) {
           throw new AppException(
@@ -118,11 +141,25 @@ export class AdminUsersService {
       const updatedWorkspaceRole = updatedWorkspace?.members.find(
         (member) => member.userId.toString() === userId,
       )?.role;
+      const updatedWorkspaceMember = updatedWorkspace?.members.find(
+        (member) => member.userId.toString() === userId,
+      );
       if (updatedUserRole !== role || updatedWorkspaceRole !== role) {
         throw new AppException(
           HttpStatus.INTERNAL_SERVER_ERROR,
           'WORKSPACE_ROLE_UPDATE_NOT_VERIFIED',
           'The workspace role update could not be verified.',
+        );
+      }
+      if (
+        dataAccess &&
+        JSON.stringify(resolveWorkspaceDataAccess(role, updatedWorkspaceMember?.dataAccess)) !==
+          JSON.stringify(resolveWorkspaceDataAccess(role, dataAccess))
+      ) {
+        throw new AppException(
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          'WORKSPACE_DATA_ACCESS_NOT_VERIFIED',
+          'The workspace data visibility update could not be verified.',
         );
       }
     } finally {
@@ -216,6 +253,7 @@ export class AdminUsersService {
         for (const member of membersToMove) {
           const memberId = member.userId;
           const role = memberId.toString() === userId ? targetRole : member.role;
+          const dataAccess = resolveWorkspaceDataAccess(role, member.dataAccess);
           const userUpdate = await db.collection('users').updateOne(
             { _id: memberId },
             {
@@ -258,7 +296,7 @@ export class AdminUsersService {
             .collection('workspaces')
             .updateOne(
               { _id: targetObjectId },
-              { $addToSet: { members: { userId: memberId, role } } },
+              { $addToSet: { members: { userId: memberId, role, dataAccess } } },
               { session },
             );
         }
@@ -473,21 +511,24 @@ export class AdminUsersService {
     return permissions;
   }
 
-  private async workspaceNameMap(): Promise<Map<string, string>> {
+  private async workspaceNameMap(): Promise<Map<string, WorkspaceDocument>> {
     const workspaces = await this.workspacesService.listAll();
-    return new Map(workspaces.map((ws) => [ws.id, ws.name]));
+    return new Map(workspaces.map((workspace) => [workspace.id, workspace]));
   }
 
   private toResponse(
     user: UserDocument,
-    workspaceNameById: Map<string, string>,
+    workspaceById: Map<string, WorkspaceDocument>,
   ): AdminUserResponse {
     const workspaces: AdminUserWorkspaceSummary[] = (user.workspaces ?? []).map((wr) => {
       const workspaceId = wr.workspaceId.toString();
+      const workspace = workspaceById.get(workspaceId);
+      const member = workspace?.members.find((entry) => entry.userId.toString() === user.id);
       return {
         workspaceId,
-        workspaceName: workspaceNameById.get(workspaceId) ?? 'Unknown workspace',
+        workspaceName: workspace?.name ?? 'Unknown workspace',
         role: wr.role,
+        dataAccess: resolveWorkspaceDataAccess(wr.role, member?.dataAccess),
       };
     });
 

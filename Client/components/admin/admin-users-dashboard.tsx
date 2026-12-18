@@ -31,6 +31,7 @@ import type {
   UpdateAdminUserInput,
   WorkspaceRole,
 } from '@/lib/types/admin';
+import type { WorkspaceDataAccess } from '@/lib/types/team';
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof HttpClientError) {
@@ -156,10 +157,11 @@ export function AdminUsersDashboard() {
     userId: string,
     workspaceId: string,
     role: WorkspaceRole,
+    dataAccess: WorkspaceDataAccess,
   ) => {
     setIsSaving(true);
     try {
-      await updateAdminUserWorkspaceRole(userId, workspaceId, role);
+      await updateAdminUserWorkspaceRole(userId, workspaceId, role, dataAccess);
       toast.success('Workspace role updated.');
       await loadUsers();
       setEditingUser((current) =>
@@ -168,7 +170,9 @@ export function AdminUsersDashboard() {
           : {
               ...current,
               workspaces: current.workspaces.map((workspace) =>
-                workspace.workspaceId === workspaceId ? { ...workspace, role } : workspace,
+                workspace.workspaceId === workspaceId
+                  ? { ...workspace, role, dataAccess }
+                  : workspace,
               ),
             },
       );
@@ -274,14 +278,14 @@ export function AdminUsersDashboard() {
               {workspaceOptions.map((workspace) => (
                 <div
                   key={workspace.id}
-                  className="flex items-center justify-between rounded-md border border-zinc-800 bg-zinc-950/40 px-3 py-2"
+                  className="flex items-center justify-between rounded-md border border-border bg-background px-3 py-2 transition-colors hover:bg-muted/50"
                 >
-                  <span className="truncate text-sm text-zinc-200">{workspace.name}</span>
+                  <span className="truncate text-sm text-foreground">{workspace.name}</span>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="text-zinc-500 hover:bg-red-950/40 hover:text-red-300"
+                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     aria-label={`Delete workspace ${workspace.name}`}
                     title="Delete empty workspace"
                     disabled={deletingWorkspaceId === workspace.id}

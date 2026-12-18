@@ -1,4 +1,12 @@
 export type TeamRole = 'owner' | 'admin' | 'member';
+export type WorkspaceDataScope = 'own' | 'all';
+
+export interface WorkspaceDataAccess {
+  campaigns: WorkspaceDataScope;
+  contacts: WorkspaceDataScope;
+  senderAccounts: WorkspaceDataScope;
+  templates: WorkspaceDataScope;
+}
 
 export interface TeamMember {
   id: string;
@@ -7,6 +15,7 @@ export interface TeamMember {
   role: TeamRole;
   isSuperAdmin: boolean;
   permissions: string[];
+  dataAccess: WorkspaceDataAccess;
   status: 'active' | 'disabled';
   createdAt?: string;
 }
@@ -23,10 +32,12 @@ export interface AddTeamMemberInput {
   password: string;
   role: 'admin' | 'member';
   permissions: string[];
+  dataAccess?: Partial<WorkspaceDataAccess>;
 }
 
 export interface UpdateTeamMemberInput {
   role?: 'admin' | 'member';
   permissions?: string[];
+  dataAccess?: Partial<WorkspaceDataAccess>;
   status?: 'active' | 'disabled';
 }

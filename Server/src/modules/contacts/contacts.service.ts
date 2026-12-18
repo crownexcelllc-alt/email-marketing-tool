@@ -4,6 +4,7 @@ import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 import {
   ContactEmailStatus,
   ContactSource,
@@ -75,10 +76,11 @@ export class ContactsService {
     if (normalizedEmails.length === 0) return [];
 
     const existing = await this.contactModel
-      .find({
-        workspaceId: this.toObjectId(workspaceId),
-        emailNormalized: { $in: normalizedEmails },
-      })
+      .find(
+        await this.contactFilter(workspaceId, authUser, {
+          emailNormalized: { $in: normalizedEmails },
+        }),
+      )
       .select('emailNormalized')
       .lean()
       .exec();
@@ -97,6 +99,7 @@ export class ContactsService {
     const created = await this.saveWithDuplicateHandling(
       new this.contactModel({
         workspaceId: this.toObjectId(workspaceId),
+        createdBy: this.toObjectId(authUser.sub),
         ...payload,
       }),
     );
@@ -131,13 +134,21 @@ export class ContactsService {
       throw new AppException(HttpStatus.BAD_REQUEST, 'CATEGORY_REQUIRED', 'Category is required');
     }
 
-    const workspaceObjectId = this.toObjectId(workspaceId);
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    if (access.dataAccess.contacts !== 'all') {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'CONTACTS_ALL_SCOPE_REQUIRED',
+        'Removing a category changes workspace-wide category metadata. Ask an administrator to do this.',
+      );
+    }
+    const contactFilter = await this.contactFilter(workspaceId, authUser);
 
     const [clearCategoryResult, pullLabelsTagsResult] = await Promise.all([
       this.contactModel
         .updateMany(
           {
-            workspaceId: workspaceObjectId,
+            ...contactFilter,
             category,
           },
           {
@@ -150,7 +161,7 @@ export class ContactsService {
       this.contactModel
         .updateMany(
           {
-            workspaceId: workspaceObjectId,
+            ...contactFilter,
             $or: [{ labels: category }, { tags: category }],
           },
           {
@@ -182,6 +193,8 @@ export class ContactsService {
       workspaceId: this.toObjectId(workspaceId),
       email: { $ne: null, $exists: true, $not: /^\s*$/ },
     };
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    appendOwnerScope(filter, access.dataAccess.contacts, authUser.sub);
     const andConditions: Record<string, unknown>[] = [];
     const createStartsWithRegex = (value: string): RegExp =>
       new RegExp(`^${this.escapeRegex(value)}`, 'i');
@@ -333,20 +346,14 @@ export class ContactsService {
 
   async getCategorySummary(authUser: AuthUser): Promise<ContactCategorySummaryResponse> {
     const workspaceId = await this.resolveWorkspaceId(authUser);
-    const workspaceObjectId = this.toObjectId(workspaceId);
+    const contactFilter = await this.contactFilter(workspaceId, authUser);
 
     const [total, categoryGroups] = await Promise.all([
-      this.contactModel
-        .countDocuments({
-          workspaceId: workspaceObjectId,
-        })
-        .exec(),
+      this.contactModel.countDocuments(contactFilter).exec(),
       this.contactModel
         .aggregate<{ category: string; count: number }>([
           {
-            $match: {
-              workspaceId: workspaceObjectId,
-            },
+            $match: contactFilter,
           },
           {
             $project: {
@@ -409,7 +416,11 @@ export class ContactsService {
         .exec(),
     ]);
 
-    const workspaceCategories = await this.workspacesService.listCategories(workspaceId);
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const workspaceCategories =
+      access.dataAccess.contacts === 'all'
+        ? await this.workspacesService.listCategories(workspaceId)
+        : [];
     const countsByCategory = new Map(categoryGroups.map((item) => [item.category, item.count]));
     const allCategories = Array.from(
       new Set([...workspaceCategories, ...categoryGroups.map((item) => item.category)]),
@@ -493,7 +504,7 @@ export class ContactsService {
 
     const result = await this.contactModel
       .deleteMany({
-        workspaceId: this.toObjectId(workspaceId),
+        ...(await this.contactFilter(workspaceId, authUser)),
         _id: { $in: ids },
       })
       .exec();
@@ -518,7 +529,7 @@ export class ContactsService {
     const result = await this.contactModel
       .updateMany(
         {
-          workspaceId: this.toObjectId(workspaceId),
+          ...(await this.contactFilter(workspaceId, authUser)),
           _id: { $in: dto.ids.map((id) => this.toObjectId(id)) },
         },
         {
@@ -558,7 +569,7 @@ export class ContactsService {
     }
 
     const filter = {
-      workspaceId: this.toObjectId(workspaceId),
+      ...(await this.contactFilter(workspaceId, authUser)),
       _id: { $in: dto.ids.map((id) => this.toObjectId(id)) },
     };
 
@@ -643,10 +654,11 @@ export class ContactsService {
       .filter((email): email is string => !!email);
 
     const existingContacts = await this.contactModel
-      .find({
-        workspaceId: this.toObjectId(workspaceId),
-        emailNormalized: { $in: emailsInCsv },
-      })
+      .find(
+        await this.contactFilter(workspaceId, authUser, {
+          emailNormalized: { $in: emailsInCsv },
+        }),
+      )
       .select('emailNormalized')
       .lean()
       .exec();
@@ -724,6 +736,7 @@ export class ContactsService {
           insertOne: {
             document: {
               workspaceId: this.toObjectId(workspaceId),
+              createdBy: this.toObjectId(authUser.sub),
               ...payload,
               createdAt: now,
               updatedAt: now,
@@ -777,6 +790,7 @@ export class ContactsService {
           .updateMany(
             {
               workspaceId: this.toObjectId(workspaceId),
+              createdBy: this.toObjectId(authUser.sub),
               emailNormalized: { $in: insertedEmails },
             },
             {
@@ -795,6 +809,7 @@ export class ContactsService {
     try {
       const historyRecord = await this.contactImportHistoryModel.create({
         workspaceId: this.toObjectId(workspaceId),
+        createdBy: this.toObjectId(authUser.sub),
         importName,
         fileName: file.originalname,
         total: parsed.total,
@@ -822,8 +837,9 @@ export class ContactsService {
   async getImportHistory(authUser: AuthUser): Promise<ContactImportHistoryListResponse> {
     const workspaceId = await this.resolveWorkspaceId(authUser);
 
+    const historyFilter = await this.contactFilter(workspaceId, authUser);
     const records = await this.contactImportHistoryModel
-      .find({ workspaceId: this.toObjectId(workspaceId) })
+      .find(historyFilter)
       .sort({ createdAt: -1 })
       .limit(100)
       .lean()
@@ -1005,13 +1021,9 @@ export class ContactsService {
 
   private async findOwnedContact(id: string, authUser: AuthUser): Promise<ContactDocument> {
     const workspaceId = await this.resolveWorkspaceId(authUser);
+    const filter = await this.contactFilter(workspaceId, authUser, { _id: this.toObjectId(id) });
 
-    const contact = await this.contactModel
-      .findOne({
-        _id: this.toObjectId(id),
-        workspaceId: this.toObjectId(workspaceId),
-      })
-      .exec();
+    const contact = await this.contactModel.findOne(filter).exec();
 
     if (!contact) {
       throw new AppException(HttpStatus.NOT_FOUND, 'CONTACT_NOT_FOUND', 'Contact not found');
@@ -1037,8 +1049,23 @@ export class ContactsService {
     if (!workspace) {
       throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
     }
+    await this.workspacesService.getMemberDataAccess(authUser.workspaceId, authUser.sub);
 
     return authUser.workspaceId;
+  }
+
+  private async contactFilter(
+    workspaceId: string,
+    authUser: AuthUser,
+    conditions: Record<string, unknown> = {},
+  ): Promise<Record<string, unknown>> {
+    const filter: Record<string, unknown> = {
+      workspaceId: this.toObjectId(workspaceId),
+      ...conditions,
+    };
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    appendOwnerScope(filter, access.dataAccess.contacts, authUser.sub);
+    return filter;
   }
 
   private async saveWithDuplicateHandling(

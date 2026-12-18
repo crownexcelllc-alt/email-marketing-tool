@@ -90,7 +90,7 @@ export class AdminUsersController {
     @Body() dto: UpdateAdminUserWorkspaceRoleDto,
   ): Promise<{ status: string }> {
     return this.adminUsersService
-      .updateUserWorkspaceRole(id, workspaceId, dto.role)
+      .updateUserWorkspaceRole(id, workspaceId, dto.role, dto.dataAccess)
       .then(() => ({ status: 'ROLE_UPDATED' }));
   }
 

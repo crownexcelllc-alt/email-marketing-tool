@@ -15,7 +15,8 @@ import { SenderAccount } from '../sender-accounts/schemas/sender-account.schema'
 import { TemplateChannelType } from '../templates/constants/template.enums';
 import { Template } from '../templates/schemas/template.schema';
 import { WorkspacesService } from '../workspaces/workspaces.service';
-import { resolveCampaignScope } from './campaign-access';
+import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
+import { campaignScopeFilter, resolveCampaignScope } from './campaign-access';
 import { CampaignDistributionService } from './campaign-distribution.service';
 import {
   CAMPAIGN_STOP_REASON_MANUAL,
@@ -72,10 +73,10 @@ export class CampaignsService {
     const segmentId = dto.segmentId ? this.toObjectId(dto.segmentId, 'INVALID_SEGMENT_ID') : null;
     const templateId = this.toObjectId(dto.templateId, 'INVALID_TEMPLATE_ID');
 
-    await this.validateSenderOwnership(workspaceId, dto.channel, senderAccountIds, false);
-    await this.validateTemplateOwnership(workspaceId, dto.channel, templateId);
+    await this.validateSenderOwnership(workspaceId, dto.channel, senderAccountIds, false, authUser);
+    await this.validateTemplateOwnership(workspaceId, dto.channel, templateId, authUser);
     await this.validateSegmentOwnership(workspaceId, segmentId);
-    await this.validateContactsOwnership(workspaceId, contactIds);
+    await this.validateContactsOwnership(workspaceId, contactIds, authUser);
 
     const created = await this.campaignModel.create({
       workspaceId: workspaceObjectId,
@@ -137,7 +138,7 @@ export class CampaignsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
-    const filter: Record<string, unknown> = { ...scope };
+    const filter: Record<string, unknown> = campaignScopeFilter(scope);
 
     if (query.channel) {
       filter.channel = query.channel;
@@ -182,7 +183,7 @@ export class CampaignsService {
   async emailEngagement(authUser: AuthUser) {
     const scope = await resolveCampaignScope(this.workspacesService, authUser);
     const campaignIds = await this.campaignModel
-      .find({ ...scope, channel: CampaignChannel.EMAIL })
+      .find({ ...campaignScopeFilter(scope), channel: CampaignChannel.EMAIL })
       .select('_id')
       .lean()
       .exec()
@@ -223,7 +224,7 @@ export class CampaignsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 25;
 
-    const audienceContactIds = await this.resolveAudienceContactIds(campaign);
+    const audienceContactIds = await this.resolveAudienceContactIds(campaign, authUser);
     if (!audienceContactIds.length) {
       return {
         items: [],
@@ -243,11 +244,16 @@ export class CampaignsService {
         ? { email: { $nin: [null, ''] } }
         : { phone: { $nin: [null, ''] } };
 
-    const filter = {
+    const filter: Record<string, unknown> = {
       workspaceId: campaign.workspaceId,
       _id: { $in: audienceContactIds },
       ...sendabilityFilter,
     };
+    const access = await this.workspacesService.getMemberDataAccess(
+      campaign.workspaceId.toString(),
+      authUser.sub,
+    );
+    appendOwnerScope(filter, access.dataAccess.contacts, authUser.sub);
 
     const [items, total] = await Promise.all([
       this.contactModel
@@ -338,6 +344,7 @@ export class CampaignsService {
     const filterQuery: Record<string, any> = {
       campaignId: campaign._id,
     };
+    const visibleContactIds = await this.getVisibleContactIds(workspaceId.toString(), authUser);
 
     const tab = query.filter || 'sent';
 
@@ -372,21 +379,23 @@ export class CampaignsService {
 
     if (query.search?.trim()) {
       const searchReg = new RegExp(this.escapeRegex(query.search.trim()), 'i');
-      const contacts = await this.contactModel
-        .find({
-          workspaceId,
-          $or: [
-            { firstName: searchReg },
-            { lastName: searchReg },
-            { email: searchReg },
-            { phone: searchReg },
-          ],
-        })
-        .select('_id')
-        .lean()
-        .exec();
+      const contactFilter: Record<string, unknown> = {
+        workspaceId,
+        $or: [
+          { firstName: searchReg },
+          { lastName: searchReg },
+          { email: searchReg },
+          { phone: searchReg },
+        ],
+      };
+      if (visibleContactIds) {
+        contactFilter._id = { $in: visibleContactIds };
+      }
+      const contacts = await this.contactModel.find(contactFilter).select('_id').lean().exec();
 
       filterQuery.contactId = { $in: contacts.map((contact) => contact._id) };
+    } else if (visibleContactIds) {
+      filterQuery.contactId = { $in: visibleContactIds };
     }
 
     const [recipients, total] = await Promise.all([
@@ -406,18 +415,19 @@ export class CampaignsService {
     if (nullContactRecipients.length > 0) {
       const addresses = nullContactRecipients.map((r) => r.address).filter(Boolean);
       if (addresses.length > 0) {
-        const contacts = await this.contactModel
-          .find({
-            workspaceId,
-            $or: [
-              { email: { $in: addresses } },
-              { emailNormalized: { $in: addresses } },
-              { phone: { $in: addresses } },
-              { phoneNormalized: { $in: addresses } },
-            ],
-          })
-          .lean()
-          .exec();
+        const contactFilter: Record<string, unknown> = {
+          workspaceId,
+          $or: [
+            { email: { $in: addresses } },
+            { emailNormalized: { $in: addresses } },
+            { phone: { $in: addresses } },
+            { phoneNormalized: { $in: addresses } },
+          ],
+        };
+        if (visibleContactIds) {
+          contactFilter._id = { $in: visibleContactIds };
+        }
+        const contacts = await this.contactModel.find(contactFilter).lean().exec();
         for (const contactObj of contacts) {
           if (contactObj.email) {
             resolvedContactsMap.set(contactObj.email.toLowerCase(), contactObj);
@@ -515,11 +525,15 @@ export class CampaignsService {
     const filterQuery: Record<string, any> = {
       campaignId: campaign._id,
     };
+    const visibleContactIds = await this.getVisibleContactIds(workspaceId.toString(), authUser);
 
     if (type === 'sent') {
       filterQuery.status = CampaignRecipientStatus.SENT;
     } else {
       filterQuery.status = { $ne: CampaignRecipientStatus.SENT };
+    }
+    if (visibleContactIds) {
+      filterQuery.contactId = { $in: visibleContactIds };
     }
 
     const recipients = await this.campaignRecipientModel
@@ -533,18 +547,19 @@ export class CampaignsService {
     if (nullContactRecipients.length > 0) {
       const addresses = nullContactRecipients.map((r) => r.address).filter(Boolean);
       if (addresses.length > 0) {
-        const contacts = await this.contactModel
-          .find({
-            workspaceId,
-            $or: [
-              { email: { $in: addresses } },
-              { emailNormalized: { $in: addresses } },
-              { phone: { $in: addresses } },
-              { phoneNormalized: { $in: addresses } },
-            ],
-          })
-          .lean()
-          .exec();
+        const contactFilter: Record<string, unknown> = {
+          workspaceId,
+          $or: [
+            { email: { $in: addresses } },
+            { emailNormalized: { $in: addresses } },
+            { phone: { $in: addresses } },
+            { phoneNormalized: { $in: addresses } },
+          ],
+        };
+        if (visibleContactIds) {
+          contactFilter._id = { $in: visibleContactIds };
+        }
+        const contacts = await this.contactModel.find(contactFilter).lean().exec();
         for (const contactObj of contacts) {
           if (contactObj.email) resolvedContactsMap.set(contactObj.email.toLowerCase(), contactObj);
           if (contactObj.emailNormalized)
@@ -736,14 +751,16 @@ export class CampaignsService {
       campaign.channel,
       campaign.senderAccountIds,
       false,
+      authUser,
     );
     await this.validateTemplateOwnership(
       workspaceId,
       campaign.channel,
       campaign.populated('templateId') || campaign.templateId?._id || campaign.templateId,
+      authUser,
     );
     await this.validateSegmentOwnership(workspaceId, campaign.segmentId);
-    await this.validateContactsOwnership(workspaceId, campaign.contactIds);
+    await this.validateContactsOwnership(workspaceId, campaign.contactIds, authUser);
 
     campaign.editedAt = new Date();
 
@@ -790,6 +807,21 @@ export class CampaignsService {
 
   async duplicate(id: string, authUser: AuthUser): Promise<CampaignResponse> {
     const original = await this.findOwnedCampaign(id, authUser);
+    const workspaceId = original.workspaceId.toString();
+    await this.validateSenderOwnership(
+      workspaceId,
+      original.channel,
+      original.senderAccountIds,
+      false,
+      authUser,
+    );
+    await this.validateTemplateOwnership(
+      workspaceId,
+      original.channel,
+      original.populated('templateId') || original.templateId?._id || original.templateId,
+      authUser,
+    );
+    await this.validateContactsOwnership(workspaceId, original.contactIds, authUser);
 
     const cleanName = original.name.replace(/ - Copy( \d+)?$/, '').trim();
     const escapedCleanName = cleanName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
@@ -876,16 +908,18 @@ export class CampaignsService {
       workspaceId,
       campaign.channel,
       campaign.populated('templateId') || campaign.templateId?._id || campaign.templateId,
+      authUser,
     );
     await this.validateSegmentOwnership(workspaceId, campaign.segmentId);
-    await this.validateContactsOwnership(workspaceId, campaign.contactIds);
+    await this.validateContactsOwnership(workspaceId, campaign.contactIds, authUser);
 
-    const recipients = await this.resolveAudienceRecipients(campaign);
+    const recipients = await this.resolveAudienceRecipients(campaign, authUser);
     const eligibleSenders = await this.validateSenderOwnership(
       workspaceId,
       campaign.channel,
       campaign.senderAccountIds,
       true,
+      authUser,
     );
 
     // Seed the daily ramp so day one sends exactly rampStartCap, then +step/day.
@@ -1234,16 +1268,23 @@ export class CampaignsService {
 
   private async resolveAudienceRecipients(
     campaign: CampaignDocument,
+    authUser: AuthUser,
   ): Promise<Array<{ contactId: string; address: string }>> {
-    const audienceContactIds = await this.resolveAudienceContactIds(campaign);
+    const audienceContactIds = await this.resolveAudienceContactIds(campaign, authUser);
     if (!audienceContactIds.length) {
       return [];
     }
+    const contactFilter: Record<string, unknown> = {
+      workspaceId: campaign.workspaceId,
+      _id: { $in: audienceContactIds },
+    };
+    const access = await this.workspacesService.getMemberDataAccess(
+      campaign.workspaceId.toString(),
+      authUser.sub,
+    );
+    appendOwnerScope(contactFilter, access.dataAccess.contacts, authUser.sub);
     const contacts = await this.contactModel
-      .find({
-        workspaceId: campaign.workspaceId,
-        _id: { $in: audienceContactIds },
-      })
+      .find(contactFilter)
       .select('_id email phone')
       .lean()
       .exec();
@@ -1269,7 +1310,10 @@ export class CampaignsService {
     return recipients;
   }
 
-  private async resolveAudienceContactIds(campaign: CampaignDocument): Promise<Types.ObjectId[]> {
+  private async resolveAudienceContactIds(
+    campaign: CampaignDocument,
+    authUser: AuthUser,
+  ): Promise<Types.ObjectId[]> {
     const contactIdSet = new Set<string>(campaign.contactIds.map((id) => id.toString()));
 
     if (campaign.segmentId) {
@@ -1293,6 +1337,7 @@ export class CampaignsService {
         const dynamicContactIds = await this.findDynamicSegmentContactIds(
           campaign.workspaceId,
           segment.filters as SegmentFilters,
+          authUser,
         );
         for (const dynamicId of dynamicContactIds) {
           contactIdSet.add(dynamicId);
@@ -1306,8 +1351,14 @@ export class CampaignsService {
   private async findDynamicSegmentContactIds(
     workspaceId: Types.ObjectId,
     filters: SegmentFilters | undefined,
+    authUser: AuthUser,
   ): Promise<string[]> {
     const query: Record<string, unknown> = { workspaceId };
+    const access = await this.workspacesService.getMemberDataAccess(
+      workspaceId.toString(),
+      authUser.sub,
+    );
+    appendOwnerScope(query, access.dataAccess.contacts, authUser.sub);
 
     const normalizedTags = (filters?.tags ?? [])
       .map((tag) => tag.trim().toLowerCase())
@@ -1330,10 +1381,30 @@ export class CampaignsService {
     return contacts.map((contact) => String(contact._id));
   }
 
+  private async getVisibleContactIds(
+    workspaceId: string,
+    authUser: AuthUser,
+  ): Promise<Types.ObjectId[] | null> {
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    if (access.dataAccess.contacts === 'all') {
+      return null;
+    }
+
+    const filter: Record<string, unknown> = {
+      workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+    };
+    appendOwnerScope(filter, access.dataAccess.contacts, authUser.sub);
+    const contacts = await this.contactModel.find(filter).select('_id').lean().exec();
+    return contacts.map((contact) => contact._id as Types.ObjectId);
+  }
+
   private async findOwnedCampaign(id: string, authUser: AuthUser): Promise<CampaignDocument> {
     const scope = await resolveCampaignScope(this.workspacesService, authUser);
     const campaign = await this.campaignModel
-      .findOne({ ...scope, _id: this.toObjectId(id, 'INVALID_CAMPAIGN_ID') })
+      .findOne({
+        ...campaignScopeFilter(scope),
+        _id: this.toObjectId(id, 'INVALID_CAMPAIGN_ID'),
+      })
       .populate('templateId')
       .exec();
 
@@ -1349,6 +1420,7 @@ export class CampaignsService {
     channel: CampaignChannel,
     senderIds: Types.ObjectId[],
     activeOnly: boolean,
+    authUser: AuthUser,
   ): Promise<
     Array<{
       _id: Types.ObjectId;
@@ -1367,12 +1439,15 @@ export class CampaignsService {
     const channelType =
       channel === CampaignChannel.EMAIL ? SenderChannelType.EMAIL : SenderChannelType.WHATSAPP;
 
+    const senderFilter: Record<string, unknown> = {
+      workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+      _id: { $in: senderIds },
+      channelType,
+    };
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    appendOwnerScope(senderFilter, access.dataAccess.senderAccounts, authUser.sub);
     const senders = await this.senderAccountModel
-      .find({
-        workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
-        _id: { $in: senderIds },
-        channelType,
-      })
+      .find(senderFilter)
       .select('_id status email')
       .lean()
       .exec();
@@ -1416,18 +1491,18 @@ export class CampaignsService {
     workspaceId: string,
     channel: CampaignChannel,
     templateId: Types.ObjectId,
+    authUser: AuthUser,
   ): Promise<void> {
     const channelType =
       channel === CampaignChannel.EMAIL ? TemplateChannelType.EMAIL : TemplateChannelType.WHATSAPP;
-    const template = await this.templateModel
-      .findOne({
-        _id: templateId,
-        workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
-        channelType,
-      })
-      .select('_id')
-      .lean()
-      .exec();
+    const templateFilter: Record<string, unknown> = {
+      _id: templateId,
+      workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+      channelType,
+    };
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    appendOwnerScope(templateFilter, access.dataAccess.templates, authUser.sub);
+    const template = await this.templateModel.findOne(templateFilter).select('_id').lean().exec();
 
     if (!template) {
       throw new AppException(
@@ -1467,19 +1542,19 @@ export class CampaignsService {
   private async validateContactsOwnership(
     workspaceId: string,
     contactIds: Types.ObjectId[],
+    authUser: AuthUser,
   ): Promise<void> {
     if (!contactIds.length) {
       return;
     }
 
-    const contacts = await this.contactModel
-      .find({
-        workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
-        _id: { $in: contactIds },
-      })
-      .select('_id')
-      .lean()
-      .exec();
+    const contactFilter: Record<string, unknown> = {
+      workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+      _id: { $in: contactIds },
+    };
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    appendOwnerScope(contactFilter, access.dataAccess.contacts, authUser.sub);
+    const contacts = await this.contactModel.find(contactFilter).select('_id').lean().exec();
 
     const found = new Set(contacts.map((contact) => String(contact._id)));
     const missing = contactIds.map((id) => String(id)).filter((id) => !found.has(id));

@@ -19,6 +19,14 @@ import type {
   UpdateAdminUserInput,
   WorkspaceRole,
 } from '@/lib/types/admin';
+import type { WorkspaceDataAccess, WorkspaceDataScope } from '@/lib/types/team';
+
+const DATA_ACCESS_OPTIONS = [
+  { key: 'campaigns', label: 'Campaigns' },
+  { key: 'contacts', label: 'Contacts' },
+  { key: 'senderAccounts', label: 'Sender emails' },
+  { key: 'templates', label: 'Templates' },
+] as const;
 
 interface EditAdminUserDialogProps {
   open: boolean;
@@ -39,6 +47,7 @@ interface EditAdminUserDialogProps {
     userId: string,
     workspaceId: string,
     role: WorkspaceRole,
+    dataAccess: WorkspaceDataAccess,
   ) => Promise<void>;
   isSubmitting: boolean;
 }
@@ -71,6 +80,13 @@ export function EditAdminUserDialog({
   const [workspaceRoles, setWorkspaceRoles] = useState<Record<string, WorkspaceRole>>(() =>
     Object.fromEntries(
       (user?.workspaces ?? []).map((workspace) => [workspace.workspaceId, workspace.role]),
+    ),
+  );
+  const [workspaceDataAccess, setWorkspaceDataAccess] = useState<
+    Record<string, WorkspaceDataAccess>
+  >(() =>
+    Object.fromEntries(
+      (user?.workspaces ?? []).map((workspace) => [workspace.workspaceId, workspace.dataAccess]),
     ),
   );
 
@@ -183,10 +199,10 @@ export function EditAdminUserDialog({
                       </p>
                       <p className="text-xs text-muted-foreground">Current role: {workspace.role}</p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col gap-2 sm:items-end">
                       <select
                         aria-label={'Role for ' + workspace.workspaceName}
-                        className="h-9 min-w-28 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                        className="h-9 min-w-40 rounded-md border border-input bg-background px-3 text-sm text-foreground"
                         value={workspaceRoles[workspace.workspaceId] ?? workspace.role}
                         onChange={(event) =>
                           setWorkspaceRoles((roles) => ({
@@ -200,24 +216,52 @@ export function EditAdminUserDialog({
                         <option value="admin">Admin</option>
                         <option value="owner">Owner</option>
                       </select>
+                      <div className="grid w-full gap-2 sm:grid-cols-2">
+                        {DATA_ACCESS_OPTIONS.map(({ key, label }) => (
+                          <label key={key} className="space-y-1 text-xs text-muted-foreground">
+                            <span className="block">{label}</span>
+                            <select
+                              aria-label={label + ' visibility for ' + workspace.workspaceName}
+                              className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                              value={workspaceDataAccess[workspace.workspaceId]?.[key] ?? 'all'}
+                              onChange={(event) =>
+                                setWorkspaceDataAccess((accessByWorkspace) => ({
+                                  ...accessByWorkspace,
+                                  [workspace.workspaceId]: {
+                                    ...accessByWorkspace[workspace.workspaceId],
+                                    [key]: event.target.value as WorkspaceDataScope,
+                                  },
+                                }))
+                              }
+                              disabled={isSubmitting}
+                            >
+                              <option value="own">Own only</option>
+                              <option value="all">All workspace data</option>
+                            </select>
+                          </label>
+                        ))}
+                      </div>
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         disabled={
                           isSubmitting ||
-                          workspaceRoles[workspace.workspaceId] === undefined ||
-                          workspaceRoles[workspace.workspaceId] === workspace.role
+                          (workspaceRoles[workspace.workspaceId] ?? workspace.role) ===
+                            workspace.role &&
+                            JSON.stringify(workspaceDataAccess[workspace.workspaceId]) ===
+                              JSON.stringify(workspace.dataAccess)
                         }
                         onClick={() =>
                           void onUpdateWorkspaceRole(
                             user.id,
                             workspace.workspaceId,
                             workspaceRoles[workspace.workspaceId] ?? workspace.role,
+                            workspaceDataAccess[workspace.workspaceId] ?? workspace.dataAccess,
                           )
                         }
                       >
-                        Update role
+                        Save workspace access
                       </Button>
                     </div>
                   </div>

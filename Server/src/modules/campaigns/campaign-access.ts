@@ -2,13 +2,29 @@ import { HttpStatus } from '@nestjs/common';
 import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AuthUser } from '../../common/types/auth-user.type';
-import { WorkspaceRole } from '../workspaces/constants/workspace-role.enum';
+import {
+  resolveWorkspaceDataAccess,
+  WorkspaceDataScope,
+} from '../workspaces/constants/workspace-data-access';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { Campaign } from './schemas/campaign.schema';
 
 export interface CampaignScope {
   workspaceId: Types.ObjectId;
   createdBy?: Types.ObjectId;
+}
+
+/** Mongo filter for campaigns in the active workspace and current visibility scope. */
+export function campaignScopeFilter(scope: CampaignScope): Record<string, unknown> {
+  if (!scope.createdBy) {
+    return { workspaceId: scope.workspaceId };
+  }
+
+  // Preserve visibility of campaigns created before ownership tracking existed.
+  return {
+    workspaceId: scope.workspaceId,
+    $or: [{ createdBy: scope.createdBy }, { createdBy: null }],
+  };
 }
 
 export async function resolveCampaignScope(
@@ -35,7 +51,8 @@ export async function resolveCampaignScope(
   if (!member) {
     throw new AppException(HttpStatus.FORBIDDEN, 'WORKSPACE_ACCESS_DENIED', 'Access denied');
   }
-  if (member.role === WorkspaceRole.ADMIN || member.role === WorkspaceRole.OWNER) {
+  const dataAccess = resolveWorkspaceDataAccess(member.role, member.dataAccess);
+  if (dataAccess.campaigns === WorkspaceDataScope.ALL) {
     return { workspaceId: workspace._id };
   }
   return { workspaceId: workspace._id, createdBy: member.userId };
@@ -48,6 +65,9 @@ export async function campaignEventFilter(
   requestedId?: Types.ObjectId,
 ) {
   if (!scope.createdBy) return requestedId;
-  const query = requestedId ? { ...scope, _id: requestedId } : { ...scope };
+  const query = {
+    ...campaignScopeFilter(scope),
+    ...(requestedId ? { _id: requestedId } : {}),
+  };
   return { $in: await campaigns.distinct('_id', query).exec() };
 }

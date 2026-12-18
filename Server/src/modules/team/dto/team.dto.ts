@@ -1,4 +1,4 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayUnique,
   IsArray,
@@ -9,9 +9,11 @@ import {
   IsString,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { UserAccountStatus } from '../../users/schemas/user.schema';
 import { WorkspaceRole } from '../../workspaces/constants/workspace-role.enum';
+import { WorkspaceDataAccessDto } from '../../workspaces/dto/workspace-data-access.dto';
 
 const ASSIGNABLE_ROLES = [WorkspaceRole.ADMIN, WorkspaceRole.MEMBER];
 
@@ -47,6 +49,11 @@ export class AddTeamMemberDto {
   @ArrayUnique()
   @IsString({ each: true })
   readonly permissions?: string[];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => WorkspaceDataAccessDto)
+  readonly dataAccess?: WorkspaceDataAccessDto;
 }
 
 export class UpdateTeamMemberDto {
@@ -59,6 +66,11 @@ export class UpdateTeamMemberDto {
   @ArrayUnique()
   @IsString({ each: true })
   readonly permissions?: string[];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => WorkspaceDataAccessDto)
+  readonly dataAccess?: WorkspaceDataAccessDto;
 
   @IsOptional()
   @IsEnum(UserAccountStatus)

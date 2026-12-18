@@ -5,6 +5,7 @@ import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 import {
   EmailProviderType,
   SenderAccountStatus,
@@ -39,13 +40,13 @@ export class SenderAccountsService {
       this.assertEmailCreatePayload(dto);
       this.assertDelayRange(dto.minDelaySeconds, dto.maxDelaySeconds);
 
-      const created = await this.createEmailSenderAccount(dto, workspaceId);
+      const created = await this.createEmailSenderAccount(dto, workspaceId, authUser.sub);
       return this.toResponse(created, true);
     }
 
     this.assertWhatsappCreatePayload(dto);
 
-    const created = await this.createWhatsappSenderAccount(dto, workspaceId);
+    const created = await this.createWhatsappSenderAccount(dto, workspaceId, authUser.sub);
     return this.toResponse(created, true);
   }
 
@@ -56,6 +57,8 @@ export class SenderAccountsService {
     const workspaceId = await this.resolveWorkspaceId(query.workspaceId, authUser);
 
     const filter: Record<string, unknown> = { workspaceId: this.toObjectId(workspaceId) };
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    appendOwnerScope(filter, access.dataAccess.senderAccounts, authUser.sub);
     if (query.channelType) {
       filter.channelType = query.channelType;
     }
@@ -228,9 +231,11 @@ export class SenderAccountsService {
   private async createEmailSenderAccount(
     dto: CreateSenderAccountDto,
     workspaceId: string,
+    ownerId: string,
   ): Promise<SenderAccountDocument> {
     const senderAccount = new this.senderAccountModel({
       workspaceId: this.toObjectId(workspaceId),
+      createdBy: this.toObjectId(ownerId),
       channelType: SenderChannelType.EMAIL,
       name: dto.name,
       status: dto.status ?? SenderAccountStatus.ACTIVE,
@@ -261,9 +266,11 @@ export class SenderAccountsService {
   private async createWhatsappSenderAccount(
     dto: CreateSenderAccountDto,
     workspaceId: string,
+    ownerId: string,
   ): Promise<SenderAccountDocument> {
     const senderAccount = new this.senderAccountModel({
       workspaceId: this.toObjectId(workspaceId),
+      createdBy: this.toObjectId(ownerId),
       channelType: SenderChannelType.WHATSAPP,
       name: dto.name,
       status: dto.status ?? SenderAccountStatus.ACTIVE,
@@ -380,11 +387,14 @@ export class SenderAccountsService {
   ): Promise<SenderAccountDocument> {
     const workspaceId = await this.resolveWorkspaceId(undefined, authUser);
     const workspaceObjectId = this.toObjectId(workspaceId);
-
-    const query = this.senderAccountModel.findOne({
+    const filter: Record<string, unknown> = {
       _id: this.toObjectId(id),
       workspaceId: workspaceObjectId,
-    });
+    };
+    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    appendOwnerScope(filter, access.dataAccess.senderAccounts, authUser.sub);
+
+    const query = this.senderAccountModel.findOne(filter);
 
     if (includeSecrets) {
       query.select(
@@ -437,6 +447,8 @@ export class SenderAccountsService {
     if (!workspace) {
       throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
     }
+
+    await this.workspacesService.getMemberDataAccess(finalWorkspaceId, authUser.sub);
 
     return finalWorkspaceId;
   }

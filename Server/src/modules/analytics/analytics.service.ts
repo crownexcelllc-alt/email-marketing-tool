@@ -6,6 +6,7 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { AuthUser } from '../../common/types/auth-user.type';
 import {
   campaignEventFilter,
+  campaignScopeFilter,
   resolveCampaignScope,
   CampaignScope,
 } from '../campaigns/campaign-access';
@@ -15,6 +16,7 @@ import { Campaign, CampaignDocument } from '../campaigns/schemas/campaign.schema
 import { EmailSendEventType } from '../email/constants/email.enums';
 import { SendEvent } from '../email/schemas/send-event.schema';
 import { SenderAccount } from '../sender-accounts/schemas/sender-account.schema';
+import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 import { engagementTotals, recipientEngagement } from '../tracking/recipient-engagement';
 import { TrackingEvent } from '../tracking/schemas/tracking-event.schema';
 import { WhatsappWebhookEvent } from '../webhooks/schemas/whatsapp-webhook-event.schema';
@@ -264,6 +266,7 @@ export class AnalyticsService {
       campaign,
       sendEventMatch,
       trackingMatch,
+      authUser,
     });
 
     const stats = {
@@ -490,6 +493,7 @@ export class AnalyticsService {
     campaign: CampaignDocument;
     sendEventMatch: Record<string, unknown>;
     trackingMatch: Record<string, unknown>;
+    authUser: AuthUser;
   }): Promise<
     Array<{
       senderAccountId: string;
@@ -580,34 +584,41 @@ export class AnalyticsService {
       }
     }
 
-    const senderIds = sendRows.map((row) => row.senderAccountId);
-    const senders = senderIds.length
-      ? await this.senderAccountModel
-          .find({ _id: { $in: senderIds } })
-          .select('_id name')
-          .lean()
-          .exec()
+    const senderAccess = await this.workspacesService.getMemberDataAccess(
+      input.campaign.workspaceId.toString(),
+      input.authUser.sub,
+    );
+    const senderFilter: Record<string, unknown> = {
+      workspaceId: input.campaign.workspaceId,
+      _id: { $in: sendRows.map((row) => row.senderAccountId) },
+    };
+    appendOwnerScope(senderFilter, senderAccess.dataAccess.senderAccounts, input.authUser.sub);
+    const senders = sendRows.length
+      ? await this.senderAccountModel.find(senderFilter).select('_id name').lean().exec()
       : [];
     const senderNameById = new Map(senders.map((sender) => [String(sender._id), sender.name]));
+    const visibleSenderIds = new Set(senders.map((sender) => String(sender._id)));
 
-    return sendRows.map((row) => {
-      const senderId = row.senderAccountId.toString();
-      const engagement = engagementBySender.get(senderId) ?? { opens: 0, clicks: 0 };
-      const delivered = row.delivered;
-      const sent = row.sent;
+    return sendRows
+      .filter((row) => visibleSenderIds.has(row.senderAccountId.toString()))
+      .map((row) => {
+        const senderId = row.senderAccountId.toString();
+        const engagement = engagementBySender.get(senderId) ?? { opens: 0, clicks: 0 };
+        const delivered = row.delivered;
+        const sent = row.sent;
 
-      return {
-        senderAccountId: senderId,
-        senderName: senderNameById.get(senderId) ?? 'Sender',
-        sent,
-        delivered,
-        opens: engagement.opens,
-        clicks: engagement.clicks,
-        deliveryRate: this.toPercent(this.safeDivide(delivered, Math.max(sent, 1))),
-        openRate: this.toPercent(this.safeDivide(engagement.opens, Math.max(delivered, 1))),
-        clickRate: this.toPercent(this.safeDivide(engagement.clicks, Math.max(delivered, 1))),
-      };
-    });
+        return {
+          senderAccountId: senderId,
+          senderName: senderNameById.get(senderId) ?? 'Sender',
+          sent,
+          delivered,
+          opens: engagement.opens,
+          clicks: engagement.clicks,
+          deliveryRate: this.toPercent(this.safeDivide(delivered, Math.max(sent, 1))),
+          openRate: this.toPercent(this.safeDivide(engagement.opens, Math.max(delivered, 1))),
+          clickRate: this.toPercent(this.safeDivide(engagement.clicks, Math.max(delivered, 1))),
+        };
+      });
   }
 
   private async findOwnedCampaignByIdentifier(
@@ -627,7 +638,7 @@ export class AnalyticsService {
       const byId = await this.campaignModel
         .findOne({
           _id: new Types.ObjectId(normalizedIdentifier),
-          ...scope,
+          ...campaignScopeFilter(scope),
         })
         .exec();
 
@@ -639,7 +650,7 @@ export class AnalyticsService {
     const exactName = new RegExp(`^${this.escapeRegex(normalizedIdentifier)}$`, 'i');
     const byName = await this.campaignModel
       .find({
-        ...scope,
+        ...campaignScopeFilter(scope),
         name: exactName,
       })
       .sort({ updatedAt: -1, createdAt: -1 })
@@ -674,12 +685,16 @@ export class AnalyticsService {
     const workspaceObjectId = scope.workspaceId;
     const senderObjectId = this.toObjectId(senderId, 'INVALID_SENDER_ID');
 
-    const sender = await this.senderAccountModel
-      .findOne({
-        _id: senderObjectId,
-        workspaceId: workspaceObjectId,
-      })
-      .exec();
+    const senderFilter: Record<string, unknown> = {
+      _id: senderObjectId,
+      workspaceId: workspaceObjectId,
+    };
+    const senderAccess = await this.workspacesService.getMemberDataAccess(
+      workspaceObjectId.toString(),
+      authUser.sub,
+    );
+    appendOwnerScope(senderFilter, senderAccess.dataAccess.senderAccounts, authUser.sub);
+    const sender = await this.senderAccountModel.findOne(senderFilter).exec();
 
     if (!sender) {
       throw new AppException(HttpStatus.NOT_FOUND, 'SENDER_NOT_FOUND', 'Sender account not found');

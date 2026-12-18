@@ -164,6 +164,9 @@ export class SenderAccount {
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Workspace', required: true, index: true })
   workspaceId!: Types.ObjectId;
 
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User', default: null, index: true })
+  createdBy!: Types.ObjectId | null;
+
   @Prop({ required: true, trim: true, minlength: 2, maxlength: 120 })
   name!: string;
 

@@ -6,6 +6,9 @@ export class ContactImportHistory {
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Workspace', required: true, index: true })
   workspaceId!: Types.ObjectId;
 
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User', default: null, index: true })
+  createdBy!: Types.ObjectId | null;
+
   @Prop({ type: String, required: true, trim: true })
   importName!: string;
 

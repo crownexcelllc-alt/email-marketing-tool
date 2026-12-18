@@ -6,6 +6,7 @@ import type {
   WorkspaceRole,
   UpdateAdminUserInput,
 } from '@/lib/types/admin';
+import type { WorkspaceDataAccess } from '@/lib/types/team';
 
 export async function listAdminUsers(): Promise<AdminUser[]> {
   return apiRequest<AdminUser[]>({ method: 'GET', url: '/admin/users' });
@@ -48,11 +49,12 @@ export async function updateAdminUserWorkspaceRole(
   userId: string,
   workspaceId: string,
   role: WorkspaceRole,
+  dataAccess: WorkspaceDataAccess,
 ): Promise<void> {
-  await apiRequest<{ status: string }, { role: WorkspaceRole }>({
+  await apiRequest<{ status: string }, { role: WorkspaceRole; dataAccess: WorkspaceDataAccess }>({
     method: 'PATCH',
     url: '/admin/users/' + userId + '/workspaces/' + workspaceId + '/role',
-    data: { role },
+    data: { role, dataAccess },
   });
 }
 

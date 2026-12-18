@@ -9,6 +9,10 @@ import { AuthUser } from '../../common/types/auth-user.type';
 import { UserAccountStatus, UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
 import { WorkspaceRole } from '../workspaces/constants/workspace-role.enum';
+import {
+  resolveWorkspaceDataAccess,
+  WorkspaceDataAccess,
+} from '../workspaces/constants/workspace-data-access';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { AddTeamMemberDto, UpdateTeamMemberDto } from './dto/team.dto';
 
@@ -21,6 +25,7 @@ export interface TeamMemberResponse {
   role: WorkspaceRole;
   isSuperAdmin: boolean;
   permissions: string[];
+  dataAccess: WorkspaceDataAccess;
   status: UserAccountStatus;
   createdAt?: Date;
 }
@@ -55,7 +60,19 @@ export class TeamService {
     return {
       workspace: { id: workspace.id, name: workspace.name },
       canManage: this.canManage(actor),
-      members: users.map((user) => this.toMember(user, workspaceId)),
+      members: users.map((user) => {
+        const membership = workspace.members.find(
+          (entry) => entry.userId.toString() === user.id,
+        );
+        return this.toMember(
+          user,
+          workspaceId,
+          resolveWorkspaceDataAccess(
+            membership?.role ?? WorkspaceRole.MEMBER,
+            membership?.dataAccess,
+          ),
+        );
+      }),
     };
   }
 
@@ -73,6 +90,7 @@ export class TeamService {
     const workspaceId = this.requireManager(actor);
     this.assertCanAssignRole(actor, dto.role);
     const permissions = this.validatePermissions(dto.permissions);
+    const dataAccess = resolveWorkspaceDataAccess(dto.role, dto.dataAccess);
 
     const email = dto.email.trim().toLowerCase();
     if (await this.usersService.findByEmail(email)) {
@@ -97,8 +115,8 @@ export class TeamService {
         workspaceId,
         dto.role,
       );
-      await this.workspacesService.addMember(workspaceId, created.id, dto.role);
-      return this.toMember(user ?? created, workspaceId);
+      await this.workspacesService.addMember(workspaceId, created.id, dto.role, dataAccess);
+      return this.toMember(user ?? created, workspaceId, dataAccess);
     } catch (error: unknown) {
       await this.usersService.deleteById(created.id);
       throw error;
@@ -112,11 +130,23 @@ export class TeamService {
   ): Promise<TeamMemberResponse> {
     const workspaceId = this.requireManager(actor);
     const { user, role } = await this.loadManageableMember(actor, workspaceId, memberId);
+    const currentDataAccess = await this.workspacesService.getMemberDataAccess(
+      workspaceId,
+      memberId,
+    );
 
     if (dto.role !== undefined && dto.role !== role) {
       this.assertCanAssignRole(actor, dto.role);
       await this.usersService.setWorkspaceRole(memberId, workspaceId, dto.role);
       await this.workspacesService.setMemberRole(workspaceId, memberId, dto.role);
+    }
+
+    const dataAccess = {
+      ...currentDataAccess.dataAccess,
+      ...dto.dataAccess,
+    };
+    if (dto.dataAccess !== undefined) {
+      await this.workspacesService.setMemberDataAccess(workspaceId, memberId, dataAccess);
     }
 
     const updated = await this.usersService.updateUserAdmin(user.id, {
@@ -125,7 +155,7 @@ export class TeamService {
       status: dto.status,
     });
 
-    return this.toMember(updated ?? user, workspaceId);
+    return this.toMember(updated ?? user, workspaceId, dataAccess);
   }
 
   async removeMember(actor: AuthUser, memberId: string): Promise<void> {
@@ -246,7 +276,11 @@ export class TeamService {
     return permissions;
   }
 
-  private toMember(user: UserDocument, workspaceId: string): TeamMemberResponse {
+  private toMember(
+    user: UserDocument,
+    workspaceId: string,
+    dataAccess: WorkspaceDataAccess,
+  ): TeamMemberResponse {
     const membership = user.workspaces.find((w) => w.workspaceId.toString() === workspaceId);
 
     return {
@@ -256,6 +290,7 @@ export class TeamService {
       role: membership?.role ?? WorkspaceRole.MEMBER,
       isSuperAdmin: user.isSuperAdmin ?? false,
       permissions: user.permissions?.length ? user.permissions : [ALL_PERMISSIONS_WILDCARD],
+      dataAccess,
       status: user.status ?? UserAccountStatus.ACTIVE,
       createdAt: user.createdAt,
     };

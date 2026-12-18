@@ -4,6 +4,11 @@ import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app.exception';
 import { CreateDefaultWorkspaceDto } from './dto/create-default-workspace.dto';
 import { WorkspaceRole } from './constants/workspace-role.enum';
+import {
+  defaultWorkspaceDataAccess,
+  resolveWorkspaceDataAccess,
+  WorkspaceDataAccess,
+} from './constants/workspace-data-access';
 import { Workspace, WorkspaceDocument } from './schemas/workspace.schema';
 
 @Injectable()
@@ -31,6 +36,7 @@ export class WorkspacesService {
         {
           userId: ownerUserObjectId,
           role: WorkspaceRole.OWNER,
+          dataAccess: defaultWorkspaceDataAccess(WorkspaceRole.OWNER),
         },
       ],
     });
@@ -70,17 +76,74 @@ export class WorkspacesService {
     return this.workspaceModel.find().sort({ createdAt: -1 }).exec();
   }
 
-  async addMember(workspaceId: string, userId: string, role: WorkspaceRole): Promise<void> {
+  async addMember(
+    workspaceId: string,
+    userId: string,
+    role: WorkspaceRole,
+    dataAccess: WorkspaceDataAccess = defaultWorkspaceDataAccess(role),
+  ): Promise<void> {
     await this.workspaceModel
       .updateOne(
         { _id: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID') },
         {
           $addToSet: {
-            members: { userId: this.toObjectId(userId, 'INVALID_USER_ID'), role },
+            members: {
+              userId: this.toObjectId(userId, 'INVALID_USER_ID'),
+              role,
+              dataAccess,
+            },
           },
         },
       )
       .exec();
+  }
+
+  async setMemberDataAccess(
+    workspaceId: string,
+    userId: string,
+    dataAccess: WorkspaceDataAccess,
+  ): Promise<void> {
+    const result = await this.workspaceModel
+      .updateOne(
+        {
+          _id: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
+          'members.userId': this.toObjectId(userId, 'INVALID_USER_ID'),
+        },
+        { $set: { 'members.$.dataAccess': dataAccess } },
+      )
+      .exec();
+
+    if (result.matchedCount !== 1) {
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'WORKSPACE_MEMBER_NOT_FOUND',
+        'Workspace member not found.',
+      );
+    }
+  }
+
+  async getMemberDataAccess(
+    workspaceId: string,
+    userId: string,
+  ): Promise<{ role: WorkspaceRole; dataAccess: WorkspaceDataAccess }> {
+    const workspace = await this.findById(workspaceId);
+    if (!workspace) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
+    }
+
+    const member = workspace.members.find((entry) => entry.userId.toString() === userId);
+    if (!member) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'WORKSPACE_ACCESS_DENIED',
+        'You are not a member of this workspace.',
+      );
+    }
+
+    return {
+      role: member.role,
+      dataAccess: resolveWorkspaceDataAccess(member.role, member.dataAccess),
+    };
   }
 
   async rename(workspaceId: string, name: string): Promise<WorkspaceDocument | null> {
