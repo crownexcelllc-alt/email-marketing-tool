@@ -552,6 +552,10 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
       // default, not just the last few — server caps at 100 per request.
       const response = await getCampaigns({ page: 1, limit: 100 });
       setRecentCampaigns(response.items);
+      setDetailsCampaign((current) => {
+        if (!current) return current;
+        return response.items.find((item) => item.id === current.id) ?? current;
+      });
     } catch (error: unknown) {
       toast.error(getErrorMessage(error));
       setRecentCampaigns([]);
@@ -563,6 +567,19 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   useEffect(() => {
     void loadRecentCampaigns();
   }, [loadRecentCampaigns]);
+
+  // Limit-paused campaigns are resumed by the server-side queue. Keep the list
+  // in sync so the stale "Resume" button disappears as soon as the scheduler
+  // flips the campaign back to running.
+  useEffect(() => {
+    if (view !== 'list') return;
+
+    const interval = window.setInterval(() => {
+      void loadRecentCampaigns();
+    }, 15_000);
+
+    return () => window.clearInterval(interval);
+  }, [loadRecentCampaigns, view]);
 
   const loadCampaignAudience = useCallback(
     async (campaign: Campaign, page = 1) => {
@@ -1705,25 +1722,41 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                             Copy {campaign.copyNumber}
                           </Badge>
                         )}
-                        {campaign.status === 'paused' && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="border-emerald-700/60 text-emerald-300 hover:bg-emerald-500/10"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleResumeCampaign(campaign);
-                            }}
-                            disabled={resumingCampaignId === campaign.id}
-                          >
-                            {resumingCampaignId === campaign.id
-                              ? 'Scheduling...'
-                              : campaign.limitResumeAt &&
-                                  new Date(campaign.limitResumeAt).getTime() > Date.now()
-                                ? 'Resume at reset'
-                                : 'Resume'}
-                          </Button>
-                        )}
+                        {campaign.status === 'paused' && (() => {
+                          const isLimitPaused =
+                            Boolean(campaign.limitFailedAt) ||
+                            campaign.stopReason === 'daily sending limit reached' ||
+                            campaign.stopReason === 'hourly sending limit reached' ||
+                            campaign.stopReason === 'system limit reached' ||
+                            campaign.stopReason === 'circuit breaker triggered';
+                          const autoResumePending =
+                            isLimitPaused &&
+                            Boolean(campaign.limitResumeAt) &&
+                            new Date(campaign.limitResumeAt as string).getTime() > Date.now();
+
+                          return (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className={
+                                autoResumePending
+                                  ? 'border-amber-700/60 text-amber-300 cursor-not-allowed'
+                                  : 'border-emerald-700/60 text-emerald-300 hover:bg-emerald-500/10'
+                              }
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (!autoResumePending) void handleResumeCampaign(campaign);
+                              }}
+                              disabled={resumingCampaignId === campaign.id || autoResumePending}
+                            >
+                              {resumingCampaignId === campaign.id
+                                ? 'Scheduling...'
+                                : autoResumePending
+                                  ? 'Auto-resume scheduled'
+                                  : 'Resume'}
+                            </Button>
+                          );
+                        })()}
                         {campaign.status === 'draft' ? (
                           <Button
                             type="button"
