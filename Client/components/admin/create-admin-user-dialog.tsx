@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PERMISSION_OPTIONS } from '@/lib/constants/permissions';
 import type { AdminWorkspaceOption, CreateAdminUserInput } from '@/lib/types/admin';
+import type { WorkspaceDataAccess, WorkspaceDataScope } from '@/lib/types/team';
 
 interface CreateAdminUserDialogProps {
   open: boolean;
@@ -34,6 +35,20 @@ const EMPTY_FORM = {
   workspaceRole: 'member' as const,
 };
 
+const DATA_ACCESS_OPTIONS = [
+  { key: 'campaigns', label: 'Campaigns' },
+  { key: 'contacts', label: 'Contacts' },
+  { key: 'senderAccounts', label: 'Sender emails' },
+  { key: 'templates', label: 'Templates' },
+] as const;
+
+const DEFAULT_DATA_ACCESS: WorkspaceDataAccess = {
+  campaigns: 'own',
+  contacts: 'all',
+  senderAccounts: 'all',
+  templates: 'all',
+};
+
 export function CreateAdminUserDialog({
   open,
   onOpenChange,
@@ -45,6 +60,8 @@ export function CreateAdminUserDialog({
   const [showPassword, setShowPassword] = useState(false);
   const [workspaceName, setWorkspaceName] = useState('');
   const [isWorkspaceFormOpen, setIsWorkspaceFormOpen] = useState(false);
+  const [workspaceDataAccess, setWorkspaceDataAccess] =
+    useState<WorkspaceDataAccess>(DEFAULT_DATA_ACCESS);
 
   const togglePermission = (value: string) => {
     setForm((prev) => ({
@@ -71,6 +88,7 @@ export function CreateAdminUserDialog({
       permissions: form.isSuperAdmin ? undefined : form.permissions,
       workspaceId: form.workspaceId || undefined,
       workspaceRole: form.workspaceId ? form.workspaceRole : undefined,
+      dataAccess: form.workspaceId ? workspaceDataAccess : undefined,
       workspaceName: newWorkspaceName || undefined,
     });
   };
@@ -147,6 +165,10 @@ export function CreateAdminUserDialog({
                     if (e.target.value) {
                       setWorkspaceName('');
                       setIsWorkspaceFormOpen(false);
+                      setWorkspaceDataAccess({
+                        ...DEFAULT_DATA_ACCESS,
+                        campaigns: form.workspaceRole === 'member' ? 'own' : 'all',
+                      });
                     }
                   }}
                 >
@@ -199,12 +221,14 @@ export function CreateAdminUserDialog({
                 className="h-10 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 disabled:opacity-50"
                 value={form.workspaceRole}
                 disabled={!form.workspaceId}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    workspaceRole: e.target.value as typeof prev.workspaceRole,
-                  }))
-                }
+                onChange={(e) => {
+                  const nextRole = e.target.value as typeof form.workspaceRole;
+                  setForm((prev) => ({ ...prev, workspaceRole: nextRole }));
+                  setWorkspaceDataAccess((current) => ({
+                    ...current,
+                    campaigns: nextRole === 'member' ? 'own' : 'all',
+                  }));
+                }}
               >
                 <option value="member">Member</option>
                 <option value="admin">Admin</option>
@@ -212,6 +236,43 @@ export function CreateAdminUserDialog({
               </select>
             </div>
           </div>
+
+          <section className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3">
+            <div className="space-y-1">
+              <h3 className="text-sm font-medium text-zinc-100">Workspace roles</h3>
+              <p className="text-xs text-zinc-500">
+                Set this user&apos;s role and choose which data they can see in the selected workspace.
+              </p>
+            </div>
+            {form.workspaceId ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {DATA_ACCESS_OPTIONS.map(({ key, label }) => (
+                  <label key={key} className="space-y-1 text-xs text-zinc-400">
+                    <span className="block">{label}</span>
+                    <select
+                      aria-label={`${label} visibility`}
+                      className="h-9 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
+                      value={workspaceDataAccess[key]}
+                      onChange={(event) =>
+                        setWorkspaceDataAccess((current) => ({
+                          ...current,
+                          [key]: event.target.value as WorkspaceDataScope,
+                        }))
+                      }
+                      disabled={isSubmitting}
+                    >
+                      <option value="own">Own only</option>
+                      <option value="all">All workspace data</option>
+                    </select>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-zinc-500">
+                A newly created workspace starts with full owner access.
+              </p>
+            )}
+          </section>
 
           <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3">
             <input

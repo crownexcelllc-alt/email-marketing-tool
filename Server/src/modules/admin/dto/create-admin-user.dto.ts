@@ -10,8 +10,11 @@ import {
   IsString,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { WorkspaceRole } from '../../workspaces/constants/workspace-role.enum';
+import { WorkspaceDataAccessDto } from '../../workspaces/dto/workspace-data-access.dto';
 
 export class CreateAdminUserDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -52,6 +55,12 @@ export class CreateAdminUserDto {
   @IsOptional()
   @IsEnum(WorkspaceRole)
   readonly workspaceRole?: WorkspaceRole;
+
+  /** Per-feature visibility for an existing workspace membership. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => WorkspaceDataAccessDto)
+  readonly dataAccess?: WorkspaceDataAccessDto;
 
   /** Create a new workspace for this user instead of attaching to an existing one. */
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

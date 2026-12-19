@@ -34,6 +34,7 @@ export interface CreateAdminUserInput {
   permissions?: string[];
   workspaceId?: string;
   workspaceRole?: WorkspaceRole;
+  dataAccess?: Partial<WorkspaceDataAccess>;
   workspaceName?: string;
 }
 

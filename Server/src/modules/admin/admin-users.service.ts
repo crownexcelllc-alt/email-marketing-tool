@@ -405,7 +405,12 @@ export class AdminUsersService {
           dto.workspaceId,
           role,
         );
-        await this.workspacesService.addMember(dto.workspaceId, user.id, role);
+        await this.workspacesService.addMember(
+          dto.workspaceId,
+          user.id,
+          role,
+          resolveWorkspaceDataAccess(role, dto.dataAccess),
+        );
         if (updated) user = updated;
       } else {
         const workspace = await this.workspacesService.createDefaultWorkspaceForUser({

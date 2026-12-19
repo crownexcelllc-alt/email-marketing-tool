@@ -28,8 +28,8 @@ async function run() {
   const campaign = await db.collection('campaigns').findOne({ _id });
 
   if (!campaign) throw new Error(`Campaign ${campaignId} was not found.`);
-  if (campaign.status !== 'paused') {
-    throw new Error(`Campaign is ${campaign.status}; expected paused.`);
+  if (campaign.status !== 'paused' && campaign.status !== 'running') {
+    throw new Error(`Campaign is ${campaign.status}; expected paused or running.`);
   }
 
   const sender = await db.collection('sender_accounts').findOne(
@@ -40,7 +40,7 @@ async function run() {
   const now = new Date();
 
   const result = await db.collection('campaigns').updateOne(
-    { _id, status: 'paused' },
+    { _id, status: { $in: ['paused', 'running'] } },
     {
       $set: {
         status: 'running',
@@ -56,7 +56,12 @@ async function run() {
       },
     },
   );
-  if (!result.modifiedCount) throw new Error('Campaign was not updated.');
+  if (!result.matchedCount) throw new Error('Campaign was not updated.');
+
+  await db.collection('campaign_recipients').updateMany(
+    { campaignId: _id, status: { $in: ['pending', 'queued', 'sending'] } },
+    { $set: { status: 'pending', failedAt: null, failureReason: '' } },
+  );
 
   const redis = new Redis({
     host: process.env.REDIS_HOST,
@@ -68,6 +73,18 @@ async function run() {
     connection: redis,
     prefix: process.env.BULLMQ_PREFIX || 'marketing-platform',
   });
+  const emailQueue = new Queue('email-send', {
+    connection: redis,
+    prefix: process.env.BULLMQ_PREFIX || 'marketing-platform',
+  });
+  // Remove stale delayed/waiting jobs created before the campaign was paused.
+  // They point at recipients that were reset to pending and otherwise become no-op attempts.
+  const staleJobs = await emailQueue.getJobs(['waiting', 'delayed', 'paused']);
+  for (const staleJob of staleJobs) {
+    if (staleJob.data?.campaignId === campaignId) {
+      await staleJob.remove();
+    }
+  }
   const job = await queue.add(
     'campaign-scheduler.tick',
     { campaignId, workspaceId: String(campaign.workspaceId) },
@@ -76,6 +93,7 @@ async function run() {
 
   console.log(`Campaign ${campaign.name} is running.`);
   console.log(`Portal daily cap: ${dailyLimit}; scheduler job: ${job.id}`);
+  await emailQueue.close();
   await queue.close();
   await redis.quit();
   await mongoose.disconnect();
