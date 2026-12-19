@@ -1,7 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, Plus } from 'lucide-react';
+import { ArrowLeft, Loader2, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -1734,16 +1734,6 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                             Copy {campaign.copyNumber}
                           </Badge>
                         )}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setDetailsCampaign(campaign);
-                          }}
-                        >
-                          View details
-                        </Button>
                         {campaign.status === 'paused' && (
                           <Button
                             type="button"
@@ -1810,14 +1800,29 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                         <Button
                           type="button"
                           variant="destructive"
+                          size="icon"
                           className="border-red-600 text-white hover:bg-red-600/90"
+                          aria-label={
+                            deletingCampaignId === campaign.id
+                              ? `Deleting ${campaign.name}`
+                              : `Delete ${campaign.name}`
+                          }
+                          title={
+                            deletingCampaignId === campaign.id
+                              ? `Deleting ${campaign.name}`
+                              : `Delete ${campaign.name}`
+                          }
                           onClick={(event) => {
                             event.stopPropagation();
                             void handleDeleteCampaign(campaign);
                           }}
                           disabled={deletingCampaignId === campaign.id}
                         >
-                          {deletingCampaignId === campaign.id ? 'Deleting...' : 'Delete'}
+                          {deletingCampaignId === campaign.id ? (
+                            <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                          ) : (
+                            <Trash2 aria-hidden="true" className="size-4" />
+                          )}
                         </Button>
                       </div>
                     </div>

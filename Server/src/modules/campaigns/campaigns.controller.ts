@@ -30,6 +30,7 @@ import { CreateCampaignDto } from './dto/create-campaign.dto';
 import { ListCampaignAudienceDto } from './dto/list-campaign-audience.dto';
 import { ListCampaignsDto } from './dto/list-campaigns.dto';
 import { UpdateCampaignDto } from './dto/update-campaign.dto';
+import { UpdateCampaignSendingProfileDto } from './dto/update-campaign-sending-profile.dto';
 import { ListCampaignRecipientDetailsDto } from './dto/list-campaign-recipient-details.dto';
 import { CampaignListResponse, CampaignResponse } from './types/campaign.response';
 import { ContactListResponse } from '../contacts/types/contact.response';
@@ -128,6 +129,15 @@ export class CampaignsController {
     @CurrentUser() authUser: AuthUser,
   ): Promise<CampaignResponse> {
     return this.campaignsService.update(id, dto, authUser);
+  }
+
+  @Patch(':id/sending-profile')
+  updateSendingProfile(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Body() dto: UpdateCampaignSendingProfileDto,
+    @CurrentUser() authUser: AuthUser,
+  ): Promise<CampaignResponse> {
+    return this.campaignsService.updateSendingProfile(id, dto.sendingProfile, authUser);
   }
 
   @Post(':id/start')

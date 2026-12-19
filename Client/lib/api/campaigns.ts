@@ -230,7 +230,7 @@ export async function updateCampaignSendingProfile(
 ): Promise<Campaign> {
   const payload = await apiRequest<unknown, { sendingProfile: CampaignSendingProfile }>({
     method: 'PATCH',
-    url: `/campaigns/${campaignId}`,
+    url: `/campaigns/${campaignId}/sending-profile`,
     data: { sendingProfile },
   });
 
