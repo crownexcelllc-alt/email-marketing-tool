@@ -3,6 +3,7 @@ import { clampPageLimit } from '@/lib/api/pagination';
 import type {
   Campaign,
   CampaignBuilderValues,
+  CampaignSendingProfile,
   CampaignsListResult,
   CampaignsPagination,
   CampaignRecipientDetailsResult,
@@ -89,6 +90,7 @@ function buildPayload(
       values.scheduleMode === 'scheduled' && values.startAt
         ? new Date(values.startAt).toISOString()
         : undefined,
+    sendingProfile: values.sendingProfile ?? 'custom',
     sendingWindowStart: values.sendingWindowStart,
     sendingWindowEnd: values.sendingWindowEnd,
     dailyCap: values.dailyCap,
@@ -137,6 +139,7 @@ function normalizeCampaign(input: unknown): Campaign {
     templateName: getString(record, ['templateName']) ?? null,
     templateSubject: getString(record, ['templateSubject']) ?? null,
     status: getString(record, ['status']),
+    sendingProfile: record.sendingProfile === 'safe' ? 'safe' : 'custom',
     timezone: getString(record, ['timezone']),
     startAt: getString(record, ['startAt']) ?? null,
     sendingWindowStart: getString(record, ['sendingWindowStart']) ?? null,
@@ -216,6 +219,19 @@ export async function updateCampaign(
     method: 'PATCH',
     url: `/campaigns/${campaignId}`,
     data: buildPayload(values, { includeAudienceClears: true }),
+  });
+
+  return normalizeCampaign(payload);
+}
+
+export async function updateCampaignSendingProfile(
+  campaignId: string,
+  sendingProfile: CampaignSendingProfile,
+): Promise<Campaign> {
+  const payload = await apiRequest<unknown, { sendingProfile: CampaignSendingProfile }>({
+    method: 'PATCH',
+    url: `/campaigns/${campaignId}`,
+    data: { sendingProfile },
   });
 
   return normalizeCampaign(payload);

@@ -1,6 +1,7 @@
 import {
   CampaignChannel,
   CampaignDistributionStrategy,
+  CampaignSendingProfile,
   CampaignStatus,
 } from '../constants/campaign.enums';
 
@@ -16,6 +17,7 @@ export interface CampaignResponse {
   templateName?: string | null;
   templateSubject?: string | null;
   status: CampaignStatus;
+  sendingProfile: CampaignSendingProfile;
   timezone: string;
   startAt: Date | null;
   sendingWindowStart: string | null;

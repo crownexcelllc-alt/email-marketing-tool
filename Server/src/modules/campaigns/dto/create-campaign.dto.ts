@@ -17,6 +17,7 @@ import {
 import {
   CampaignChannel,
   CampaignDistributionStrategy,
+  CampaignSendingProfile,
   CampaignStatus,
 } from '../constants/campaign.enums';
 
@@ -55,6 +56,10 @@ export class CreateCampaignDto {
   @IsOptional()
   @IsEnum(CampaignStatus)
   readonly status?: CampaignStatus;
+
+  @IsOptional()
+  @IsEnum(CampaignSendingProfile)
+  readonly sendingProfile?: CampaignSendingProfile;
 
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

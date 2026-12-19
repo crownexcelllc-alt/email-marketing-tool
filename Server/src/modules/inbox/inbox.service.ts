@@ -27,6 +27,7 @@ import { ListThreadsDto } from './dto/list-threads.dto';
 import { ReplyDto } from './dto/reply.dto';
 import { SuggestReplyDto } from './dto/suggest-reply.dto';
 import { fetchReplies } from './imap-fetcher';
+import { normalizeInboxText } from './inbox-content.utils';
 import { InboxMessage, InboxMessageDocument } from './schemas/inbox-message.schema';
 import {
   InboxMessageView,
@@ -271,7 +272,7 @@ export class InboxService {
       prospectEmail: row.prospectEmail ?? '',
       prospectName: row.prospectName ?? '',
       subject: row.subject ?? '',
-      snippet: row.snippet ?? '',
+      snippet: this.makeSnippet(row.snippet ?? ''),
       lastAt: toIso(row.lastAt),
       unreadCount: row.unreadCount ?? 0,
       messageCount: row.messageCount ?? 0,
@@ -297,7 +298,7 @@ export class InboxService {
       toAddress: m.toAddress,
       toName: m.prospectName ?? '',
       subject: m.subject,
-      snippet: m.snippet,
+      snippet: this.makeSnippet(m.snippet),
       sentAt: toIso(m.receivedAt),
       aiGenerated: m.aiGenerated,
       senderAccountId: String(m.senderAccountId),
@@ -529,7 +530,7 @@ export class InboxService {
       .filter((m) => m.textBody.trim().length > 0)
       .map((m) => ({
         role: m.direction === MessageDirection.INCOMING ? 'prospect' : 'us',
-        text: m.textBody.slice(0, 2_000),
+        text: normalizeInboxText(m.textBody).slice(0, 2_000),
       }));
 
     const suggestion = await this.aiService.suggestReply({
@@ -542,6 +543,10 @@ export class InboxService {
   }
 
   private toView(message: InboxMessageDocument): InboxMessageView {
+    const rawText = message.textBody ?? '';
+    const html = message.htmlBody || (normalizeInboxText(rawText) !== rawText ? rawText : null);
+    const text = normalizeInboxText(rawText);
+
     return {
       id: String(message._id),
       direction: message.direction,
@@ -549,8 +554,9 @@ export class InboxService {
       fromName: message.fromName,
       toAddress: message.toAddress,
       subject: message.subject,
-      text: message.textBody,
-      snippet: message.snippet,
+      text,
+      html,
+      snippet: this.makeSnippet(message.snippet || text),
       receivedAt: toIso(message.receivedAt),
       read: message.read,
       aiGenerated: message.aiGenerated,
@@ -578,7 +584,7 @@ export class InboxService {
   }
 
   private makeSnippet(text: string): string {
-    const clean = (text ?? '').replace(/\s+/g, ' ').trim();
+    const clean = normalizeInboxText(text).replace(/\s+/g, ' ').trim();
     return clean.length > INBOX_CONFIG.snippetLength
       ? `${clean.slice(0, INBOX_CONFIG.snippetLength)}…`
       : clean;

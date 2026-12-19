@@ -55,6 +55,10 @@ export class InboxMessage {
   @Prop({ type: String, default: '' })
   textBody!: string;
 
+  /** Original rich HTML body for outgoing campaign emails, when available. */
+  @Prop({ type: String, default: null })
+  htmlBody!: string | null;
+
   @Prop({ type: String, default: '' })
   snippet!: string;
 

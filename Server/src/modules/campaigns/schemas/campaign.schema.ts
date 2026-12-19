@@ -3,9 +3,11 @@ import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import {
   CAMPAIGN_CHANNEL_VALUES,
   CAMPAIGN_DISTRIBUTION_STRATEGY_VALUES,
+  CAMPAIGN_SENDING_PROFILE_VALUES,
   CAMPAIGN_STATUS_VALUES,
   CampaignChannel,
   CampaignDistributionStrategy,
+  CampaignSendingProfile,
   CampaignStatus,
 } from '../constants/campaign.enums';
 
@@ -104,6 +106,16 @@ export class Campaign {
 
   @Prop({ type: String, enum: CAMPAIGN_STATUS_VALUES, default: CampaignStatus.DRAFT, index: true })
   status!: CampaignStatus;
+
+  @Prop({
+    type: String,
+    enum: CAMPAIGN_SENDING_PROFILE_VALUES,
+    default: CampaignSendingProfile.CUSTOM,
+  })
+  sendingProfile!: CampaignSendingProfile;
+
+  @Prop({ type: Date, default: null })
+  sendingProfileStartedAt!: Date | null;
 
   @Prop({ type: String, default: 'UTC' })
   timezone!: string;

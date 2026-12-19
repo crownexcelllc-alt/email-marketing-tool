@@ -22,10 +22,16 @@ import {
   CAMPAIGN_STOP_REASON_MANUAL,
   CampaignChannel,
   CampaignDistributionStrategy,
+  CampaignSendingProfile,
+  SAFE_CAMPAIGN_SENDING_LIMITS,
   DAILY_LIMIT_FAILURE_PATTERN,
   CampaignStatus,
   CampaignRecipientStatus,
 } from './constants/campaign.enums';
+import {
+  isSafeEmailCampaign,
+  resolveSafeCampaignDailyLimit,
+} from './campaign-sending-profile.utils';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
 import { ListCampaignAudienceDto } from './dto/list-campaign-audience.dto';
 import { ListCampaignsDto } from './dto/list-campaigns.dto';
@@ -40,6 +46,9 @@ import { ListCampaignRecipientDetailsDto } from './dto/list-campaign-recipient-d
 
 @Injectable()
 export class CampaignsService {
+  private readonly limitResetDelayMs =
+    Math.max(1, Number(process.env.CAMPAIGN_LIMIT_RESET_DELAY_MINUTES ?? 24 * 60)) * 60 * 1000;
+
   constructor(
     @InjectModel(Campaign.name)
     private readonly campaignModel: Model<Campaign>,
@@ -88,6 +97,8 @@ export class CampaignsService {
       contactIds,
       templateId,
       status: dto.status ?? CampaignStatus.DRAFT,
+      sendingProfile: dto.sendingProfile ?? CampaignSendingProfile.CUSTOM,
+      sendingProfileStartedAt: null,
       timezone: dto.timezone ?? 'UTC',
       startAt: dto.startAt ? new Date(dto.startAt) : null,
       sendingWindowStart: dto.sendingWindowStart ?? null,
@@ -708,6 +719,16 @@ export class CampaignsService {
       campaign.dailyCap = nextDailyCap;
     }
 
+    if (dto.sendingProfile !== undefined) {
+      const previousProfile = campaign.sendingProfile ?? CampaignSendingProfile.CUSTOM;
+      hasEdits ||= previousProfile !== dto.sendingProfile;
+      campaign.sendingProfile = dto.sendingProfile;
+      if (previousProfile !== dto.sendingProfile) {
+        campaign.sendingProfileStartedAt =
+          dto.sendingProfile === CampaignSendingProfile.SAFE ? new Date() : null;
+      }
+    }
+
     if (dto.rampEnabled !== undefined) {
       hasEdits ||= campaign.rampEnabled !== dto.rampEnabled;
       campaign.rampEnabled = dto.rampEnabled;
@@ -798,6 +819,12 @@ export class CampaignsService {
             sendingWindowStart: campaign.sendingWindowStart,
             sendingWindowEnd: campaign.sendingWindowEnd,
             dailyCap: campaign.dailyCap,
+            sendingProfile: campaign.sendingProfile,
+            sendingProfileStartedAt: campaign.sendingProfileStartedAt,
+            rampEnabled: campaign.rampEnabled,
+            rampStartCap: campaign.rampStartCap,
+            rampStepPerDay: campaign.rampStepPerDay,
+            rampMaxCap: campaign.rampMaxCap,
             trackOpens: campaign.trackOpens,
             trackClicks: campaign.trackClicks,
             randomDelayMinSeconds: campaign.randomDelayMinSeconds,
@@ -870,6 +897,8 @@ export class CampaignsService {
       templateId:
         original.populated('templateId') || original.templateId?._id || original.templateId,
       status: CampaignStatus.DRAFT,
+      sendingProfile: original.sendingProfile ?? CampaignSendingProfile.CUSTOM,
+      sendingProfileStartedAt: null,
       timezone: original.timezone ?? 'UTC',
       startAt: null,
       sendingWindowStart: original.sendingWindowStart ?? null,
@@ -941,15 +970,28 @@ export class CampaignsService {
     );
 
     // Seed the daily ramp so day one sends exactly rampStartCap, then +step/day.
-    if (campaign.rampEnabled) {
+    const safeEmailProfile = isSafeEmailCampaign(campaign);
+    if (campaign.rampEnabled && !safeEmailProfile) {
       campaign.dailyCap = campaign.rampStartCap;
       campaign.rampDayIndex = 0;
     }
 
+    if (safeEmailProfile) {
+      campaign.sendingProfileStartedAt =
+        campaign.startAt && campaign.startAt.getTime() > Date.now()
+          ? campaign.startAt
+          : new Date();
+    }
+    const safeDailyLimit = safeEmailProfile
+      ? resolveSafeCampaignDailyLimit(campaign)
+      : Number.MAX_SAFE_INTEGER;
     const senderCaps = eligibleSenders.map((sender) => ({
       senderAccountId: sender._id.toString(),
-      dailyLimit: this.resolveSenderDailyLimit(sender, campaign.dailyCap),
-      hourlyLimit: this.resolveSenderHourlyLimit(sender, campaign.dailyCap),
+      dailyLimit: Math.min(this.resolveSenderDailyLimit(sender, campaign.dailyCap), safeDailyLimit),
+      hourlyLimit: Math.min(
+        this.resolveSenderHourlyLimit(sender, campaign.dailyCap),
+        safeEmailProfile ? SAFE_CAMPAIGN_SENDING_LIMITS.hourly : Number.MAX_SAFE_INTEGER,
+      ),
     }));
 
     this.campaignDistributionService.validateCampaignCanStart(
@@ -983,6 +1025,7 @@ export class CampaignsService {
             'stats.lastStartedAt': campaign.stats.lastStartedAt,
             dailyCap: campaign.dailyCap,
             rampDayIndex: campaign.rampDayIndex,
+            sendingProfileStartedAt: campaign.sendingProfileStartedAt,
             trackingBaseUrl: campaign.trackingBaseUrl,
             startedAt: campaign.startedAt,
             stoppedAt: null,
@@ -1058,6 +1101,46 @@ export class CampaignsService {
         'CAMPAIGN_RESUME_NOT_ALLOWED',
         'Only paused or cancelled campaigns can be resumed or restarted',
       );
+    }
+
+    const isLimitPaused =
+      campaign.status === CampaignStatus.PAUSED &&
+      [
+        'daily sending limit reached',
+        'hourly sending limit reached',
+        'system limit reached',
+        'circuit breaker triggered',
+      ].includes(campaign.stopReason ?? '');
+
+    if (isLimitPaused) {
+      const resumeAt =
+        campaign.limitResumeAt ??
+        new Date((campaign.limitFailedAt ?? new Date()).getTime() + this.limitResetDelayMs);
+
+      if (resumeAt.getTime() > Date.now()) {
+        if (!campaign.limitResumeAt) {
+          await this.campaignModel
+            .updateOne(
+              { _id: campaign._id, status: CampaignStatus.PAUSED },
+              { $set: { limitResumeAt: resumeAt } },
+            )
+            .exec();
+          campaign.limitResumeAt = resumeAt;
+        }
+
+        await this.queueService.enqueueCampaignScheduler(
+          {
+            campaignId: campaign.id,
+            workspaceId: campaign.workspaceId.toString(),
+          },
+          {
+            delay: Math.max(0, resumeAt.getTime() - Date.now()),
+            jobId: `campaign-limit-resume-${campaign.id}-${resumeAt.getTime()}`,
+          },
+        );
+
+        return this.toResponse(campaign);
+      }
     }
 
     const wasCancelled = campaign.status === CampaignStatus.CANCELLED;
@@ -1672,6 +1755,7 @@ export class CampaignsService {
       templateName,
       templateSubject,
       status: campaign.status,
+      sendingProfile: campaign.sendingProfile ?? CampaignSendingProfile.CUSTOM,
       timezone: campaign.timezone,
       startAt: campaign.startAt,
       sendingWindowStart: campaign.sendingWindowStart,

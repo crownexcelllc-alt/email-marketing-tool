@@ -14,7 +14,11 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { CampaignChannel, CampaignDistributionStrategy } from '../constants/campaign.enums';
+import {
+  CampaignChannel,
+  CampaignDistributionStrategy,
+  CampaignSendingProfile,
+} from '../constants/campaign.enums';
 
 class CampaignSettingsDto {
   @IsOptional()
@@ -33,6 +37,10 @@ export class UpdateCampaignDto {
   @IsOptional()
   @IsEnum(CampaignChannel)
   readonly channel?: CampaignChannel;
+
+  @IsOptional()
+  @IsEnum(CampaignSendingProfile)
+  readonly sendingProfile?: CampaignSendingProfile;
 
   @IsOptional()
   @IsArray()

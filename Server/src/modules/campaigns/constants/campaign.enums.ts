@@ -18,6 +18,20 @@ export enum CampaignDistributionStrategy {
   WEIGHTED_BY_DAILY_LIMIT = 'weighted_by_daily_limit',
 }
 
+export enum CampaignSendingProfile {
+  CUSTOM = 'custom',
+  SAFE = 'safe',
+}
+
+export const SAFE_CAMPAIGN_SENDING_LIMITS = {
+  startDaily: 20,
+  dailyGrowthRate: 0.1,
+  maxDaily: 100,
+  hourly: 50,
+  minDelaySeconds: 50,
+  maxDelaySeconds: 80,
+} as const;
+
 export enum CampaignRecipientStatus {
   PENDING = 'pending',
   QUEUED = 'queued',
@@ -35,4 +49,5 @@ export const DAILY_LIMIT_FAILURE_PATTERN = /daily sending limit|daily user sendi
 export const CAMPAIGN_CHANNEL_VALUES = Object.values(CampaignChannel);
 export const CAMPAIGN_STATUS_VALUES = Object.values(CampaignStatus);
 export const CAMPAIGN_DISTRIBUTION_STRATEGY_VALUES = Object.values(CampaignDistributionStrategy);
+export const CAMPAIGN_SENDING_PROFILE_VALUES = Object.values(CampaignSendingProfile);
 export const CAMPAIGN_RECIPIENT_STATUS_VALUES = Object.values(CampaignRecipientStatus);

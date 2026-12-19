@@ -9,6 +9,7 @@ export interface InboxMessageView {
   toAddress: string;
   subject: string;
   text: string;
+  html?: string | null;
   snippet: string;
   receivedAt: string;
   read: boolean;

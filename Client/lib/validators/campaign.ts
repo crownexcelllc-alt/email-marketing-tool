@@ -14,6 +14,7 @@ export const campaignBuilderSchema = z
     senderAccountIds: z.array(z.string()).min(1, 'Select at least one sender account.'),
     templateId: z.string().min(1, 'Select a template.'),
     scheduleMode: z.enum(['now', 'scheduled']),
+    sendingProfile: z.enum(['custom', 'safe']).optional(),
     timezone: z.string().min(1, 'Timezone is required.'),
     startAt: z.string().optional(),
     sendingWindowStart: z.string().optional(),

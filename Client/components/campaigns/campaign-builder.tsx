@@ -16,7 +16,16 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CampaignTestEmailCard } from '@/components/campaigns/campaign-test-email-card';
 import { CampaignHistoryDetailsPanel } from '@/components/campaigns/campaign-history-details-dialog';
-import { createCampaign, deleteCampaign, getCampaignContacts, getCampaigns, startCampaign, updateCampaign } from '@/lib/api/campaigns';
+import {
+  createCampaign,
+  deleteCampaign,
+  getCampaignContacts,
+  getCampaigns,
+  resumeCampaign,
+  startCampaign,
+  updateCampaign,
+  updateCampaignSendingProfile,
+} from '@/lib/api/campaigns';
 import { bulkAddLabelToContacts, updateContact } from '@/lib/api/contacts';
 import { getAllContacts, getContactCategorySummary } from '@/lib/api/contacts';
 import type { ContactCategorySummaryItem } from '@/lib/types/contact';
@@ -166,6 +175,7 @@ function buildRerunDefaults(campaign: Campaign): CampaignBuilderFormValues {
     scheduleMode: 'now',
     timezone: campaign.timezone || 'UTC',
     startAt: '',
+    sendingProfile: campaign.sendingProfile ?? 'custom',
     sendingWindowStart: campaign.sendingWindowStart ?? '',
     sendingWindowEnd: campaign.sendingWindowEnd ?? '',
     dailyCap: campaign.dailyCap ?? undefined,
@@ -199,6 +209,7 @@ function buildResumeDraftDefaults(campaign: Campaign): CampaignBuilderFormValues
     scheduleMode: campaign.startAt ? 'scheduled' : 'now',
     timezone: campaign.timezone || 'UTC',
     startAt: campaign.startAt ?? '',
+    sendingProfile: campaign.sendingProfile ?? 'custom',
     sendingWindowStart: campaign.sendingWindowStart ?? '',
     sendingWindowEnd: campaign.sendingWindowEnd ?? '',
     dailyCap: campaign.dailyCap ?? undefined,
@@ -225,6 +236,7 @@ const DEFAULT_CAMPAIGN_VALUES: CampaignBuilderFormValues = {
   scheduleMode: 'now',
   timezone: 'UTC',
   startAt: '',
+  sendingProfile: 'custom',
   sendingWindowStart: '',
   sendingWindowEnd: '',
   dailyCap: undefined,
@@ -274,6 +286,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   const [isAudienceSaving, setIsAudienceSaving] = useState(false);
   const [lastLaunchedCampaignId, setLastLaunchedCampaignId] = useState<string | null>(null);
   const [deletingCampaignId, setDeletingCampaignId] = useState<string | null>(null);
+  const [resumingCampaignId, setResumingCampaignId] = useState<string | null>(null);
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
 
   const [pendingDraft, setPendingDraft] = useState<CampaignDraft | null>(null);
@@ -342,6 +355,11 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
     control: form.control,
     name: 'scheduleMode',
   }) ?? 'now';
+
+  const watchedSendingProfile = useWatch({
+    control: form.control,
+    name: 'sendingProfile',
+  }) ?? 'custom';
 
   const watchedTimezone = useWatch({
     control: form.control,
@@ -766,6 +784,56 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
       toast.error(getErrorMessage(error));
     } finally {
       setDeletingCampaignId(null);
+    }
+  };
+
+  const handleResumeCampaign = async (campaign: Campaign) => {
+    setResumingCampaignId(campaign.id);
+
+    try {
+      const resumedCampaign = await resumeCampaign(campaign.id);
+      if (resumedCampaign.status === 'paused' && resumedCampaign.limitResumeAt) {
+        toast.success(
+          `Campaign will resume automatically on ${formatCampaignTimestamp(resumedCampaign.limitResumeAt)}.`,
+        );
+      } else {
+        toast.success(`Campaign "${campaign.name}" resumed.`);
+      }
+      await loadRecentCampaigns();
+      if (detailsCampaign?.id === campaign.id) {
+        setDetailsCampaign(resumedCampaign);
+      }
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setResumingCampaignId(null);
+    }
+  };
+
+  const handleSwitchProfileAndResume = async (
+    campaign: Campaign,
+    sendingProfile: 'custom' | 'safe',
+  ) => {
+    setResumingCampaignId(campaign.id);
+
+    try {
+      await updateCampaignSendingProfile(campaign.id, sendingProfile);
+      const resumedCampaign = await resumeCampaign(campaign.id);
+      if (resumedCampaign.status === 'paused' && resumedCampaign.limitResumeAt) {
+        toast.success(
+          `${sendingProfile === 'safe' ? 'Safe' : 'Custom'} limits saved. Campaign will resume on ${formatCampaignTimestamp(resumedCampaign.limitResumeAt)}.`,
+        );
+      } else {
+        toast.success(`Campaign resumed using ${sendingProfile} limits.`);
+      }
+      await loadRecentCampaigns();
+      if (detailsCampaign?.id === campaign.id) {
+        setDetailsCampaign(resumedCampaign);
+      }
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setResumingCampaignId(null);
     }
   };
 
@@ -1286,6 +1354,48 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
               />
             </div>
 
+            {watchedChannel === 'email' && (
+              <div className="space-y-2 sm:col-span-2">
+                <Label>Sending limits</Label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    aria-pressed={watchedSendingProfile === 'custom'}
+                    onClick={() => form.setValue('sendingProfile', 'custom', { shouldDirty: true })}
+                    className={`rounded-lg border p-3 text-left transition-colors ${
+                      watchedSendingProfile === 'custom'
+                        ? 'border-sky-500 bg-sky-500/10'
+                        : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
+                    }`}
+                  >
+                    <span className="block text-sm font-medium text-zinc-100">Custom limits</span>
+                    <span className="mt-1 block text-xs text-zinc-400">
+                      Keep using the daily cap and ramp settings below.
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={watchedSendingProfile === 'safe'}
+                    onClick={() => form.setValue('sendingProfile', 'safe', { shouldDirty: true })}
+                    className={`rounded-lg border p-3 text-left transition-colors ${
+                      watchedSendingProfile === 'safe'
+                        ? 'border-emerald-500 bg-emerald-500/10'
+                        : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
+                    }`}
+                  >
+                    <span className="block text-sm font-medium text-zinc-100">Safe limits</span>
+                    <span className="mt-1 block text-xs text-zinc-400">
+                      Start at 20 emails per sender per rolling 24 hours, increase 10% after each
+                      reset, up to 100/day. Maximum 50/hour with 50–80 second spacing.
+                    </span>
+                    <span className="mt-1 block text-xs text-emerald-300">
+                      Lower sender and workspace limits still apply.
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label htmlFor="dailyCap">Daily Cap</Label>
               <Input
@@ -1294,12 +1404,21 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                 className="border-zinc-800 bg-zinc-900 text-zinc-100"
                 placeholder="1000"
                 {...form.register('dailyCap')}
-                disabled={form.watch('rampEnabled')}
+                disabled={watchedSendingProfile === 'safe' || form.watch('rampEnabled')}
               />
             </div>
 
+            {watchedSendingProfile === 'safe' && watchedChannel === 'email' && (
+              <p className="text-xs text-zinc-400 sm:col-span-2">
+                Safe limits control the volume automatically. Your custom cap and ramp values are
+                saved so you can switch back to Custom limits later.
+              </p>
+            )}
+
             {/* Daily ramp — auto-increasing daily volume */}
             <div className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 sm:col-span-2">
+              {watchedSendingProfile !== 'safe' && (
+                <>
               <label className="flex cursor-pointer items-start gap-2.5">
                 <input
                   type="checkbox"
@@ -1364,6 +1483,8 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                     Cap.
                   </p>
                 </div>
+              )}
+                </>
               )}
 
               <label className="flex cursor-pointer items-start gap-2.5 border-t border-zinc-800 pt-3">
@@ -1440,12 +1561,20 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
             </p>
             <p>
               <span className="text-zinc-500">Daily volume:</span>{' '}
-              {values.rampEnabled
+              {values.channel === 'email' && values.sendingProfile === 'safe'
+                ? 'Safe profile: 20/day to start, +10% per rolling 24-hour reset, up to 100/day'
+                : values.rampEnabled
                 ? `Ramp ${values.rampStartCap ?? 30} → +${values.rampStepPerDay ?? 10}/day, up to ${values.rampMaxCap ?? 100}/day`
                 : values.dailyCap
                   ? `${values.dailyCap}/day`
                   : 'Account default'}
             </p>
+            {values.channel === 'email' && values.sendingProfile === 'safe' && (
+              <p>
+                <span className="text-zinc-500">Safe pacing:</span> Up to 50 emails/hour, 50–80
+                seconds between sends
+              </p>
+            )}
             {values.mirrorToSentFolder && (
               <p>
                 <span className="text-zinc-500">Sent copy:</span> Mirrored into Mail → Sent
@@ -1577,6 +1706,11 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                           <Badge variant={getStatusBadgeVariant(campaign.status)}>
                             {campaign.status ?? 'draft'}
                           </Badge>
+                          {campaign.channel === 'email' && campaign.sendingProfile === 'safe' && (
+                            <Badge className="border-emerald-700/50 bg-emerald-500/10 text-emerald-300">
+                              Safe limits
+                            </Badge>
+                          )}
                         </div>
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
                           <span>
@@ -1610,6 +1744,44 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                         >
                           View details
                         </Button>
+                        {campaign.status === 'paused' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="border-emerald-700/60 text-emerald-300 hover:bg-emerald-500/10"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleResumeCampaign(campaign);
+                            }}
+                            disabled={resumingCampaignId === campaign.id}
+                          >
+                            {resumingCampaignId === campaign.id
+                              ? 'Scheduling...'
+                              : campaign.limitResumeAt &&
+                                  new Date(campaign.limitResumeAt).getTime() > Date.now()
+                                ? 'Resume at reset'
+                                : 'Resume'}
+                          </Button>
+                        )}
+                        {campaign.status === 'paused' && campaign.channel === 'email' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="border-sky-700/60 text-sky-300 hover:bg-sky-500/10"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleSwitchProfileAndResume(
+                                campaign,
+                                campaign.sendingProfile === 'safe' ? 'custom' : 'safe',
+                              );
+                            }}
+                            disabled={resumingCampaignId === campaign.id}
+                          >
+                            {campaign.sendingProfile === 'safe'
+                              ? 'Use Custom & Resume'
+                              : 'Use Safe & Resume'}
+                          </Button>
+                        )}
                         {campaign.status === 'draft' ? (
                           <Button
                             type="button"

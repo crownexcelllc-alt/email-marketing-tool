@@ -17,6 +17,11 @@ import {
   CampaignRecipientDocument,
 } from '../campaigns/schemas/campaign-recipient.schema';
 import { Campaign, CampaignDocument } from '../campaigns/schemas/campaign.schema';
+import { SAFE_CAMPAIGN_SENDING_LIMITS } from '../campaigns/constants/campaign.enums';
+import {
+  isSafeEmailCampaign,
+  resolveSafeCampaignDailyLimit,
+} from '../campaigns/campaign-sending-profile.utils';
 import { Contact, ContactDocument } from '../contacts/schemas/contact.schema';
 import {
   SenderAccountStatus,
@@ -42,6 +47,7 @@ import { SendEvent } from './schemas/send-event.schema';
 import { WorkspaceSettings } from '../settings/schemas/workspace-settings.schema';
 import { InboxMessage } from '../inbox/schemas/inbox-message.schema';
 import { MessageDirection } from '../inbox/constants/inbox.enums';
+import { isHtmlContent, normalizeInboxText } from '../inbox/inbox-content.utils';
 import { createHash } from 'crypto';
 
 export interface EmailSendWorkerInput {
@@ -371,6 +377,7 @@ export class EmailService {
             context,
             rendered.subject,
             rendered.text,
+            rendered.html,
             sendResult.messageId ?? null,
           );
         }
@@ -938,6 +945,7 @@ export class EmailService {
     context: EmailSendContext,
     subject: string,
     textBody: string,
+    htmlBody: string,
     messageId: string | null,
   ): Promise<void> {
     try {
@@ -963,7 +971,8 @@ export class EmailService {
         .update(`${toAddress}::${normalizedSubject}`)
         .digest('hex');
 
-      const clean = (textBody ?? '').replace(/\s+/g, ' ').trim();
+      const displayText = normalizeInboxText(textBody);
+      const clean = displayText.replace(/\s+/g, ' ').trim();
       const snippet = clean.length > 140 ? `${clean.slice(0, 140)}…` : clean;
 
       await this.inboxMessageModel.create({
@@ -980,7 +989,8 @@ export class EmailService {
         fromName,
         toAddress,
         subject: subject || '(no subject)',
-        textBody,
+        textBody: displayText,
+        htmlBody: isHtmlContent(htmlBody) ? htmlBody : null,
         snippet,
         receivedAt: new Date(),
         read: true,
@@ -1125,6 +1135,7 @@ export class EmailService {
     let hourlyLimit = senderHourly ?? context.campaign.dailyCap ?? defaultHourlyLimit;
 
     const now = new Date();
+    const safeEmailProfile = isSafeEmailCampaign(context.campaign);
 
     // Daily ramp: the daily ceiling auto-increases with days elapsed since launch —
     // rampStartCap on day one, then +rampStepPerDay each day, capped at rampMaxCap
@@ -1132,7 +1143,20 @@ export class EmailService {
     // roughly that many net-new sends per day as the previous day's sends age out.
     // Hourly stays at the sender/default value so the DAILY limit is the binding daily
     // constraint; a lower per-sender daily limit still wins.
-    if (context.campaign.rampEnabled) {
+    if (safeEmailProfile) {
+      dailyLimit = Math.min(
+        defaultDailyLimit,
+        senderDaily ?? Number.MAX_SAFE_INTEGER,
+        context.campaign.dailyCap ?? Number.MAX_SAFE_INTEGER,
+        resolveSafeCampaignDailyLimit(context.campaign, now),
+      );
+      hourlyLimit = Math.min(
+        defaultHourlyLimit,
+        senderHourly ?? Number.MAX_SAFE_INTEGER,
+        context.campaign.dailyCap ?? Number.MAX_SAFE_INTEGER,
+        SAFE_CAMPAIGN_SENDING_LIMITS.hourly,
+      );
+    } else if (context.campaign.rampEnabled) {
       const launchedAt = context.campaign.startedAt ?? context.campaign.createdAt ?? now;
       const daysElapsed = Math.max(
         0,

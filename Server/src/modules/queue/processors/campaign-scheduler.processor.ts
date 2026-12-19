@@ -10,7 +10,13 @@ import {
   CampaignDistributionStrategy,
   CampaignRecipientStatus,
   CampaignStatus,
+  SAFE_CAMPAIGN_SENDING_LIMITS,
 } from '../../campaigns/constants/campaign.enums';
+import {
+  isSafeEmailCampaign,
+  resolveSafeCampaignDailyLimit,
+  resolveSafeCampaignPacing,
+} from '../../campaigns/campaign-sending-profile.utils';
 import {
   DistributionRecipientInput,
   DistributionSenderInput,
@@ -160,19 +166,28 @@ export class CampaignSchedulerProcessor extends WorkerHost {
     const channel = campaign.channel; // 'email' or 'whatsapp'
     const channelLimits = settings?.sendingLimits?.[channel as 'email' | 'whatsapp' | 'sms'];
 
-    const dailyLimit = channelLimits?.dailyLimit ?? settings?.sendingLimits?.dailyLimit ?? 275;
-    const hourlyLimit = channelLimits?.hourlyLimit ?? settings?.sendingLimits?.hourlyLimit ?? 50;
-    const minDelay =
-      channelLimits?.minDelaySeconds ?? settings?.sendingLimits?.minDelaySeconds ?? 50;
-    const maxDelay =
-      channelLimits?.maxDelaySeconds ?? settings?.sendingLimits?.maxDelaySeconds ?? 80;
+    let dailyLimit = channelLimits?.dailyLimit ?? settings?.sendingLimits?.dailyLimit ?? 275;
+    let hourlyLimit = channelLimits?.hourlyLimit ?? settings?.sendingLimits?.hourlyLimit ?? 50;
+    let minDelay = channelLimits?.minDelaySeconds ?? settings?.sendingLimits?.minDelaySeconds ?? 50;
+    let maxDelay = channelLimits?.maxDelaySeconds ?? settings?.sendingLimits?.maxDelaySeconds ?? 80;
     const respectSenderLimits = settings?.sendingLimits?.respectSenderLimits ?? true;
+    const safeEmailProfile = isSafeEmailCampaign(campaign);
+
+    if (safeEmailProfile) {
+      dailyLimit = Math.min(dailyLimit, resolveSafeCampaignDailyLimit(campaign));
+      hourlyLimit = Math.min(hourlyLimit, SAFE_CAMPAIGN_SENDING_LIMITS.hourly);
+      ({ minDelaySeconds: minDelay, maxDelaySeconds: maxDelay } = resolveSafeCampaignPacing(
+        minDelay,
+        maxDelay,
+      ));
+    }
 
     const senderInputs = await this.resolveEligibleSenderCapacityInputs(
       campaign,
       dailyLimit,
       hourlyLimit,
       respectSenderLimits,
+      safeEmailProfile,
     );
     const normalizedSenders = normalizeSenderCapacities(senderInputs);
     if (!normalizedSenders.length) {
@@ -395,15 +410,15 @@ export class CampaignSchedulerProcessor extends WorkerHost {
       campaign.limitResumeAt ?? new Date(fallbackBase.getTime() + this.limitResetDelayMs);
 
     const timeRemainingMs = resumeAt.getTime() - now.getTime();
-    if (timeRemainingMs > 5000) {
+    if (timeRemainingMs > 0) {
       await this.queueService.enqueueCampaignScheduler(
         {
           campaignId: campaign.id,
           workspaceId: campaign.workspaceId.toString(),
         },
         {
-          delay: Math.max(0, timeRemainingMs),
-          jobId: `campaign-limit-resume-${campaign.id}-${resumeAt.getTime()}`,
+          delay: Math.ceil(timeRemainingMs),
+          jobId: `campaign-limit-resume-${campaign.id}-${resumeAt.getTime()}-${now.getTime()}`,
         },
       );
       return null;
@@ -477,6 +492,7 @@ export class CampaignSchedulerProcessor extends WorkerHost {
     dailyLimit: number,
     hourlyLimit: number,
     respectSenderLimits: boolean,
+    safeEmailProfile: boolean,
   ): Promise<DistributionSenderInput[]> {
     const channelType =
       campaign.channel === 'email' ? SenderChannelType.EMAIL : SenderChannelType.WHATSAPP;
@@ -495,6 +511,22 @@ export class CampaignSchedulerProcessor extends WorkerHost {
     return senders.map((sender) => {
       const senderDaily = respectSenderLimits ? sender.email?.dailyLimit : undefined;
       const senderHourly = respectSenderLimits ? sender.email?.hourlyLimit : undefined;
+
+      if (safeEmailProfile) {
+        return {
+          senderAccountId: String(sender._id),
+          dailyLimit: Math.min(
+            senderDaily ?? Number.MAX_SAFE_INTEGER,
+            dailyLimit,
+            campaign.dailyCap ?? Number.MAX_SAFE_INTEGER,
+          ),
+          hourlyLimit: Math.min(
+            senderHourly ?? Number.MAX_SAFE_INTEGER,
+            hourlyLimit,
+            campaign.dailyCap ?? Number.MAX_SAFE_INTEGER,
+          ),
+        };
+      }
 
       return {
         senderAccountId: String(sender._id),

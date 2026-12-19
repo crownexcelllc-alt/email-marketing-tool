@@ -1342,9 +1342,21 @@ export default function InboxPage() {
                               </div>
                               <span className="shrink-0 text-[11px] text-gray-400">{fullDate(msg.receivedAt)}</span>
                             </div>
-                            <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700">
-                              {msg.text || msg.snippet}
-                            </div>
+                            {msg.html ? (
+                              <div className="overflow-hidden rounded-lg border border-gray-100 bg-white">
+                                <iframe
+                                  title={`Email content from ${who}`}
+                                  srcDoc={msg.html}
+                                  sandbox=""
+                                  referrerPolicy="no-referrer"
+                                  className="h-[520px] w-full bg-white"
+                                />
+                              </div>
+                            ) : (
+                              <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700">
+                                {msg.text || msg.snippet}
+                              </div>
+                            )}
                           </article>
                         );
                       })

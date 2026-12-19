@@ -1,6 +1,7 @@
 export type CampaignChannel = 'email' | 'whatsapp';
 export type CampaignTargetMode = 'segment' | 'contacts' | 'category' | 'city' | 'country';
 export type CampaignScheduleMode = 'now' | 'scheduled';
+export type CampaignSendingProfile = 'custom' | 'safe';
 
 export interface CampaignBuilderValues {
   name: string;
@@ -17,6 +18,7 @@ export interface CampaignBuilderValues {
   scheduleMode: CampaignScheduleMode;
   timezone: string;
   startAt?: string;
+  sendingProfile?: CampaignSendingProfile;
   sendingWindowStart?: string;
   sendingWindowEnd?: string;
   dailyCap?: number;
@@ -39,6 +41,7 @@ export interface Campaign {
   templateName?: string | null;
   templateSubject?: string | null;
   status?: string;
+  sendingProfile?: CampaignSendingProfile;
   timezone?: string;
   startAt?: string | null;
   sendingWindowStart?: string | null;
