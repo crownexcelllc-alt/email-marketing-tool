@@ -568,19 +568,6 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
     void loadRecentCampaigns();
   }, [loadRecentCampaigns]);
 
-  // Limit-paused campaigns are resumed by the server-side queue. Keep the list
-  // in sync so the stale "Resume" button disappears as soon as the scheduler
-  // flips the campaign back to running.
-  useEffect(() => {
-    if (view !== 'list') return;
-
-    const interval = window.setInterval(() => {
-      void loadRecentCampaigns();
-    }, 15_000);
-
-    return () => window.clearInterval(interval);
-  }, [loadRecentCampaigns, view]);
-
   const loadCampaignAudience = useCallback(
     async (campaign: Campaign, page = 1) => {
       setSelectedCampaign(campaign);
@@ -1734,26 +1721,20 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                             Boolean(campaign.limitResumeAt) &&
                             new Date(campaign.limitResumeAt as string).getTime() > Date.now();
 
+                          if (autoResumePending) return null;
+
                           return (
                             <Button
                               type="button"
                               variant="outline"
-                              className={
-                                autoResumePending
-                                  ? 'border-amber-700/60 text-amber-300 cursor-not-allowed'
-                                  : 'border-emerald-700/60 text-emerald-300 hover:bg-emerald-500/10'
-                              }
+                              className="border-emerald-700/60 text-emerald-300 hover:bg-emerald-500/10"
                               onClick={(event) => {
                                 event.stopPropagation();
-                                if (!autoResumePending) void handleResumeCampaign(campaign);
+                                void handleResumeCampaign(campaign);
                               }}
-                              disabled={resumingCampaignId === campaign.id || autoResumePending}
+                              disabled={resumingCampaignId === campaign.id}
                             >
-                              {resumingCampaignId === campaign.id
-                                ? 'Scheduling...'
-                                : autoResumePending
-                                  ? 'Auto-resume scheduled'
-                                  : 'Resume'}
+                              {resumingCampaignId === campaign.id ? 'Scheduling...' : 'Resume'}
                             </Button>
                           );
                         })()}
