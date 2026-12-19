@@ -45,7 +45,8 @@ interface CampaignHistoryDetailsPanelProps {
   campaign: Campaign | null;
 }
 
-const DAILY_LIMIT_PATTERN = /daily sending limit|daily user sending limit exceeded/i;
+const SENDING_LIMIT_PATTERN =
+  /(?:daily|hourly) sending limit|daily user sending limit exceeded/i;
 
 function getPaginationItems(totalPages: number, currentPage: number): Array<number | 'ellipsis'> {
   if (totalPages <= 7) {
@@ -191,7 +192,7 @@ export function CampaignHistoryDetailsPanel({
     }
     if (item.status === 'failed') {
       const reason = item.failureReason || '';
-      const isLimit = DAILY_LIMIT_PATTERN.test(reason);
+      const isLimit = SENDING_LIMIT_PATTERN.test(reason);
       const isActiveQueueState =
         campaign?.status === 'running' ||
         campaign?.status === 'scheduled' ||
@@ -280,8 +281,14 @@ export function CampaignHistoryDetailsPanel({
 
   const status = (campaign?.status ?? '').toLowerCase();
   const stopReason = (campaign?.stopReason ?? '').toLowerCase();
+  const isHourlyLimitStopReason = stopReason.includes('hourly sending limit');
+  const isDailyLimitStopReason =
+    stopReason.includes('daily sending limit') || stopReason.includes('system limit reached');
   const isLimitStopReason =
-    stopReason.includes('daily sending limit reached') || stopReason.includes('system limit reached');
+    isHourlyLimitStopReason || isDailyLimitStopReason;
+  const limitLabel = isHourlyLimitStopReason
+    ? 'Hourly Sending Limit Reached'
+    : 'Daily Sending Limit Reached';
   const rawPending = summary.pending;
   const queuedPending = campaign?.stats?.queuedRecipients ?? rawPending;
   const effectivePending = status === 'completed' ? Math.max(queuedPending, 0) : Math.max(rawPending, 0);
@@ -336,11 +343,11 @@ export function CampaignHistoryDetailsPanel({
           <div className="mb-5 rounded-xl bg-amber-500/10 border border-amber-500/20 p-4 text-sm text-amber-200/90 flex items-start gap-3 shadow-md animate-fade-in">
             <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
             <div className="space-y-1 flex-1">
-              <div className="font-bold text-amber-300">Google Workspace Sending Limit Reached</div>
+              <div className="font-bold text-amber-300">{limitLabel}</div>
               <div className="space-y-1.5 text-zinc-300">
                 <p>
-                  The daily sending limit for this sender account has been fully used.
-                  The remaining <span className="font-semibold text-white">{effectivePending}</span> emails will be paused and the campaign will automatically resume once the limit resets.
+                  The {isHourlyLimitStopReason ? 'hourly' : 'daily'} sending limit for this sender account has been reached.
+                  The remaining <span className="font-semibold text-white">{effectivePending}</span> emails will stay paused and the campaign will automatically resume when the limit resets.
                 </p>
                 {campaign?.limitResumeAt && (
                   <p className="text-xs text-amber-400 font-semibold mt-1">
@@ -393,10 +400,12 @@ export function CampaignHistoryDetailsPanel({
                   </div>
                   <div>
                     <div className="text-[11px] font-bold text-amber-300">
-                      {status === 'paused' ? 'Daily Limit Reached (Paused)' : 'Daily Limit Reached'}
+                      {status === 'paused' ? `${limitLabel} (Paused)` : limitLabel}
                     </div>
                     <div className="text-[10px] text-zinc-400 mt-0.5">{formatDateTime(campaign.limitFailedAt)}</div>
-                    <div className="text-[9px] text-amber-400/80 italic mt-0.5">Google Workspace daily limit reached</div>
+                    <div className="text-[9px] text-amber-400/80 italic mt-0.5">
+                      {isHourlyLimitStopReason ? 'Rolling hourly sender limit reached' : 'Rolling daily sender limit reached'}
+                    </div>
                   </div>
                 </div>
               )}
