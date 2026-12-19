@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CampaignTestEmailCard } from '@/components/campaigns/campaign-test-email-card';
+import { CampaignHistoryDetailsPanel } from '@/components/campaigns/campaign-history-details-dialog';
 import { createCampaign, deleteCampaign, getCampaignContacts, getCampaigns, startCampaign, updateCampaign } from '@/lib/api/campaigns';
 import { bulkAddLabelToContacts, updateContact } from '@/lib/api/contacts';
 import { getAllContacts, getContactCategorySummary } from '@/lib/api/contacts';
@@ -265,6 +266,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   const [view, setView] = useState<'list' | 'builder'>('list');
   const [currentStep, setCurrentStep] = useState(0);
   const [isLoadingOptions, setIsLoadingOptions] = useState(true);
+  const [optionErrors, setOptionErrors] = useState<string[]>([]);
   const [isLoadingRecentCampaigns, setIsLoadingRecentCampaigns] = useState(true);
   const [isLoadingAudience, setIsLoadingAudience] = useState(false);
   const [isLaunching, setIsLaunching] = useState(false);
@@ -283,6 +285,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   const [senderAccounts, setSenderAccounts] = useState<SenderAccount[]>([]);
   const [templates, setTemplates] = useState<MarketingTemplate[]>([]);
   const [recentCampaigns, setRecentCampaigns] = useState<Campaign[]>([]);
+  const [detailsCampaign, setDetailsCampaign] = useState<Campaign | null>(null);
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
   const [campaignAudience, setCampaignAudience] = useState<Contact[]>([]);
   const [audiencePagination, setAudiencePagination] = useState<ContactsPagination>(
@@ -494,21 +497,27 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
       setCategories([]);
     }
 
-    if (
-      contactsResult.status === 'rejected' ||
-      segmentsResult.status === 'rejected' ||
-      senderResult.status === 'rejected' ||
-      templateResult.status === 'rejected'
-    ) {
-      toast.error('Some campaign builder options failed to load.');
-    }
+    const results = [
+      { label: 'Contacts', result: contactsResult },
+      { label: 'Segments', result: segmentsResult },
+      { label: 'Sender accounts', result: senderResult },
+      { label: 'Templates', result: templateResult },
+      { label: 'Categories', result: categoriesResult },
+    ];
+    setOptionErrors(
+      results.flatMap(({ label, result }) =>
+        result.status === 'rejected' ? [label + ': ' + getErrorMessage(result.reason)] : [],
+      ),
+    );
 
     setIsLoadingOptions(false);
   }, []);
 
   useEffect(() => {
-    void loadOptions(watchedChannel);
-  }, [loadOptions, watchedChannel]);
+    // Viewing existing campaigns needs only campaign APIs. Builder-only APIs
+    // can fail (or be forbidden) without preventing delivery details opening.
+    if (view === 'builder') void loadOptions(watchedChannel);
+  }, [loadOptions, watchedChannel, view]);
 
   useEffect(() => {
     if (watchedChannel !== 'email') {
@@ -1486,7 +1495,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
               <div>
                 <CardTitle className="text-base">All Campaigns</CardTitle>
                 <p className="mt-1 text-sm text-zinc-400">
-                  Continue a draft, reuse a sent campaign, or delete one you no longer need.
+                  View delivery details, continue a draft, or reuse a sent campaign.
                 </p>
               </div>
               <Button
@@ -1546,7 +1555,18 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                 recentCampaigns.map((campaign) => (
                   <div
                     key={campaign.id}
-                    className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4 text-zinc-100 transition-colors hover:bg-zinc-900 lg:flex-row lg:items-center lg:justify-between"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={'View details for ' + campaign.name}
+                    onClick={() => setDetailsCampaign(campaign)}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setDetailsCampaign(campaign);
+                      }
+                    }}
+                    className="flex cursor-pointer flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4 text-zinc-100 transition-colors hover:bg-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex-row lg:items-center lg:justify-between"
                   >
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1580,6 +1600,16 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                             Copy {campaign.copyNumber}
                           </Badge>
                         )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setDetailsCampaign(campaign);
+                          }}
+                        >
+                          View details
+                        </Button>
                         {campaign.status === 'draft' ? (
                           <Button
                             type="button"
@@ -1644,6 +1674,27 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
             </Button>
           </div>
 
+          {optionErrors.length > 0 && (
+            <div
+              role="alert"
+              className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-foreground"
+            >
+              <p className="font-medium">Some campaign builder options could not be loaded.</p>
+              <ul className="list-inside list-disc text-muted-foreground">
+                {optionErrors.map((error) => <li key={error}>{error}</li>)}
+              </ul>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isLoadingOptions}
+                onClick={() => void loadOptions(watchedChannel)}
+              >
+                {isLoadingOptions ? 'Retrying...' : 'Retry loading options'}
+              </Button>
+            </div>
+          )}
+
           <CampaignStepper
             steps={CAMPAIGN_STEPS}
             currentStep={currentStep}
@@ -1685,6 +1736,17 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
             </CardContent>
           </Card>
         </>
+      )}
+
+      {detailsCampaign && (
+        <CampaignHistoryDetailsPanel
+          key={detailsCampaign.id}
+          open
+          onOpenChange={(open) => {
+            if (!open) setDetailsCampaign(null);
+          }}
+          campaign={detailsCampaign}
+        />
       )}
 
       <ContactFormDialog

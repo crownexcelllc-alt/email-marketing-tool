@@ -49,6 +49,7 @@ export function CampaignHistoryDetailsPanel({
 }: CampaignHistoryDetailsPanelProps) {
   const [data, setData] = useState<CampaignRecipientDetailsResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>('all');
   const [page, setPage] = useState<number>(1);
   const [search, setSearch] = useState<string>('');
@@ -92,6 +93,7 @@ export function CampaignHistoryDetailsPanel({
   const loadDetails = useCallback(async () => {
     if (!campaign?.id || !open) return;
     setIsLoading(true);
+    setLoadError(null);
     try {
       const response = await getCampaignRecipientDetails(campaign.id, {
         page,
@@ -101,7 +103,8 @@ export function CampaignHistoryDetailsPanel({
       });
       setData(response);
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : 'Failed to load history details');
+      setData(null);
+      setLoadError(error instanceof Error ? error.message : 'Failed to load campaign details.');
     } finally {
       setIsLoading(false);
     }
@@ -269,6 +272,18 @@ export function CampaignHistoryDetailsPanel({
             Detailed information about the campaign&apos;s recipients, delivery, and interaction metrics.
           </SheetDescription>
         </SheetHeader>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="mb-4 space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-foreground"
+          >
+            <p>{loadError}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void loadDetails()}>
+              Retry
+            </Button>
+          </div>
+        )}
 
         {/* Daily Sending Limit Info Alert */}
         {showLimitAlert && (
@@ -582,7 +597,9 @@ export function CampaignHistoryDetailsPanel({
               {items.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
                   <TableCell colSpan={4} className="h-48 text-center text-zinc-500">
-                    No contacts found in this list.
+                    {loadError
+                      ? 'Campaign details could not be loaded. Please retry.'
+                      : 'No contacts found in this list.'}
                   </TableCell>
                 </TableRow>
               ) : (
