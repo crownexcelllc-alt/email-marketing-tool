@@ -16,7 +16,8 @@
     "lint:fix": "eslint \"{src,test}/**/*.ts\" --fix",
     "format": "prettier --write \"src/**/*.ts\"",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"Scaffold only - tests not implemented yet\""
+    "test": "echo \"Scaffold only - tests not implemented yet\"",
+    "test:workspace-data-access": "node --require ts-node/register --test test/workspace-data-access.spec.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^11.0.4",

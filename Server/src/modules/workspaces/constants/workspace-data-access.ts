@@ -29,7 +29,16 @@ export function resolveWorkspaceDataAccess(
   role: WorkspaceRole,
   access?: Partial<WorkspaceDataAccess> | null,
 ): WorkspaceDataAccess {
-  return { ...defaultWorkspaceDataAccess(role), ...access };
+  const defaults = defaultWorkspaceDataAccess(role);
+
+  // Mongoose subdocuments expose saved fields through getters, not enumerable
+  // own properties. Spreading one copies Mongoose internals instead of scopes.
+  return {
+    campaigns: access?.campaigns ?? defaults.campaigns,
+    contacts: access?.contacts ?? defaults.contacts,
+    senderAccounts: access?.senderAccounts ?? defaults.senderAccounts,
+    templates: access?.templates ?? defaults.templates,
+  };
 }
 
 /** Legacy records have no owner, so include them in either access mode. */
