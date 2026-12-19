@@ -23,6 +23,11 @@ import {
   Search,
   CheckCircle2,
   Clock,
+  Mail,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Eye,
   MousePointerClick,
   Users,
@@ -41,6 +46,30 @@ interface CampaignHistoryDetailsPanelProps {
 }
 
 const DAILY_LIMIT_PATTERN = /daily sending limit|daily user sending limit exceeded/i;
+
+function getPaginationItems(totalPages: number, currentPage: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  if (currentPage <= 4) {
+    return [1, 2, 3, 4, 5, 'ellipsis', totalPages];
+  }
+
+  if (currentPage >= totalPages - 3) {
+    return [
+      1,
+      'ellipsis',
+      totalPages - 4,
+      totalPages - 3,
+      totalPages - 2,
+      totalPages - 1,
+      totalPages,
+    ];
+  }
+
+  return [1, 'ellipsis', currentPage - 1, currentPage, currentPage + 1, 'ellipsis', totalPages];
+}
 
 export function CampaignHistoryDetailsPanel({
   open,
@@ -238,6 +267,7 @@ export function CampaignHistoryDetailsPanel({
   };
 
   const items = data?.items || [];
+  const senderAccounts = data?.senderAccounts ?? [];
   const pagination = data?.pagination || {
     page: 1,
     limit: 10,
@@ -246,6 +276,7 @@ export function CampaignHistoryDetailsPanel({
     hasNext: false,
     hasPrevious: false,
   };
+  const paginationItems = getPaginationItems(pagination.totalPages, pagination.page);
 
   const status = (campaign?.status ?? '').toLowerCase();
   const stopReason = (campaign?.stopReason ?? '').toLowerCase();
@@ -271,6 +302,21 @@ export function CampaignHistoryDetailsPanel({
           <SheetDescription className="sr-only">
             Detailed information about the campaign&apos;s recipients, delivery, and interaction metrics.
           </SheetDescription>
+          {senderAccounts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-500/20 bg-blue-500/5 px-3 py-2 text-sm">
+              <Mail className="h-4 w-4 shrink-0 text-blue-400" />
+              <span className="font-medium text-zinc-300">Sending from</span>
+              {senderAccounts.map((sender) => (
+                <span
+                  key={sender.id}
+                  title={sender.name}
+                  className="rounded-full border border-blue-500/20 bg-blue-500/10 px-2.5 py-1 text-xs text-blue-300"
+                >
+                  {sender.address || sender.name}
+                </span>
+              ))}
+            </div>
+          )}
         </SheetHeader>
 
         {loadError && (
@@ -617,30 +663,81 @@ export function CampaignHistoryDetailsPanel({
         </div>
 
         {/* Pagination Section */}
-        <div className="flex items-center justify-between mt-4 pt-3 border-t border-zinc-800 text-xs text-zinc-400">
+        <div className="mt-4 flex flex-col gap-3 border-t border-zinc-800 pt-3 text-xs text-zinc-400 sm:flex-row sm:items-center sm:justify-between">
           <div>
             Page {pagination.page} of {pagination.totalPages} | {pagination.total} total contacts
           </div>
-          <div className="flex gap-2">
+          <nav aria-label="Campaign contacts pagination" className="flex items-center gap-1">
             <Button
+              type="button"
               variant="outline"
-              size="sm"
+              size="icon"
+              aria-label="Go to first page"
+              onClick={() => setPage(1)}
+              disabled={!pagination.hasPrevious || isLoading}
+              className="h-8 w-8 border-zinc-850 bg-zinc-900 text-zinc-350 hover:bg-zinc-850 disabled:opacity-50"
+            >
+              <ChevronsLeft className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Go to previous page"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={!pagination.hasPrevious || isLoading}
-              className="border-zinc-850 bg-zinc-900 hover:bg-zinc-850 text-zinc-350 disabled:opacity-50"
+              className="h-8 w-8 border-zinc-850 bg-zinc-900 text-zinc-350 hover:bg-zinc-850 disabled:opacity-50"
             >
-              Previous
+              <ChevronLeft className="h-4 w-4" />
             </Button>
+            {paginationItems.map((item, index) =>
+              item === 'ellipsis' ? (
+                <span key={`ellipsis-${index}`} className="px-1 text-zinc-500" aria-hidden="true">
+                  …
+                </span>
+              ) : (
+                <Button
+                  key={item}
+                  type="button"
+                  variant={item === pagination.page ? 'default' : 'outline'}
+                  size="icon"
+                  aria-label={`Go to page ${item}`}
+                  aria-current={item === pagination.page ? 'page' : undefined}
+                  onClick={() => setPage(item)}
+                  disabled={isLoading}
+                  className={
+                    item === pagination.page
+                      ? 'h-8 w-8 bg-blue-500 text-white hover:bg-blue-500/90'
+                      : 'h-8 w-8 border-zinc-850 bg-zinc-900 text-zinc-350 hover:bg-zinc-850'
+                  }
+                >
+                  {item}
+                </Button>
+              ),
+            )}
             <Button
+              type="button"
               variant="outline"
-              size="sm"
+              size="icon"
+              aria-label="Go to next page"
               onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
               disabled={!pagination.hasNext || isLoading}
-              className="border-zinc-850 bg-zinc-900 hover:bg-zinc-850 text-zinc-350 disabled:opacity-50"
+              className="h-8 w-8 border-zinc-850 bg-zinc-900 text-zinc-350 hover:bg-zinc-850 disabled:opacity-50"
             >
-              Next
+              <ChevronRight className="h-4 w-4" />
             </Button>
-          </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Go to last page"
+              onClick={() => setPage(pagination.totalPages)}
+              disabled={!pagination.hasNext || isLoading}
+              className="h-8 w-8 border-zinc-850 bg-zinc-900 text-zinc-350 hover:bg-zinc-850 disabled:opacity-50"
+            >
+              <ChevronsRight className="h-4 w-4" />
+            </Button>
+          </nav>
         </div>
       </SheetContent>
     </Sheet>

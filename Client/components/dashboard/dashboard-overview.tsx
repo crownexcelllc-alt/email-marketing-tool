@@ -220,7 +220,7 @@ export function DashboardOverview() {
             </p>
           </div>
 
-          <div className="lg:col-span-2">
+          <div className="min-w-0 lg:col-span-2">
             <AreaTrendChart points={data.trend} />
           </div>
         </div>

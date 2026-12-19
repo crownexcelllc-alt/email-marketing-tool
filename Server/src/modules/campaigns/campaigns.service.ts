@@ -290,6 +290,15 @@ export class CampaignsService {
     const limit = query.limit ?? 10;
     const workspaceId = campaign.workspaceId;
 
+    const senderAccounts = await this.senderAccountModel
+      .find({
+        workspaceId,
+        _id: { $in: campaign.senderAccountIds },
+      })
+      .select('_id name channelType email.email whatsapp.phoneNumber')
+      .lean()
+      .exec();
+
     const engagement = await this.contactActivityModel
       .aggregate<{
         _id: Types.ObjectId;
@@ -502,6 +511,15 @@ export class CampaignsService {
 
     return {
       summary,
+      senderAccounts: senderAccounts.map((sender) => ({
+        id: sender._id.toString(),
+        name: sender.name,
+        channel: sender.channelType,
+        address:
+          sender.channelType === SenderChannelType.EMAIL
+            ? sender.email?.email ?? null
+            : sender.whatsapp?.phoneNumber ?? null,
+      })),
       items,
       pagination: {
         page,

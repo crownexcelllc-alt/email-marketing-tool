@@ -148,7 +148,7 @@ export function AreaTrendChart({ points }: AreaTrendChartProps) {
         </div>
       </div>
 
-      <div className="relative mt-4 flex-1">
+      <div className="relative mt-4 h-[220px] min-h-[220px] w-full flex-none">
         {hasData ? (
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={view} margin={{ top: 8, right: 4, left: -8, bottom: 0 }}>

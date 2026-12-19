@@ -105,6 +105,13 @@ export interface CampaignRecipientDetail {
   failureReason?: string | null;
 }
 
+export interface CampaignSenderDetail {
+  id: string;
+  name: string;
+  channel: CampaignChannel;
+  address: string | null;
+}
+
 export interface CampaignRecipientDetailsResult {
   summary: {
     sent: number;
@@ -113,6 +120,7 @@ export interface CampaignRecipientDetailsResult {
     clicked: number;
     notOpened: number;
   };
+  senderAccounts?: CampaignSenderDetail[];
   items: CampaignRecipientDetail[];
   pagination: {
     page: number;
