@@ -840,54 +840,6 @@ export class CampaignsService {
     return this.toResponse(saved || campaign);
   }
 
-  async updateSendingProfile(
-    id: string,
-    sendingProfile: CampaignSendingProfile,
-    authUser: AuthUser,
-  ): Promise<CampaignResponse> {
-    const campaign = await this.findOwnedCampaign(id, authUser);
-
-    if (campaign.status !== CampaignStatus.PAUSED || campaign.channel !== CampaignChannel.EMAIL) {
-      throw new AppException(
-        HttpStatus.BAD_REQUEST,
-        'CAMPAIGN_PROFILE_CHANGE_NOT_ALLOWED',
-        'Sending limits can only be changed for paused email campaigns.',
-      );
-    }
-
-    const currentProfile = campaign.sendingProfile ?? CampaignSendingProfile.CUSTOM;
-    if (currentProfile === sendingProfile) {
-      return this.toResponse(campaign);
-    }
-
-    const now = new Date();
-    const saved = await this.campaignModel
-      .findOneAndUpdate(
-        { _id: campaign._id, status: CampaignStatus.PAUSED, channel: CampaignChannel.EMAIL },
-        {
-          $set: {
-            sendingProfile,
-            sendingProfileStartedAt:
-              sendingProfile === CampaignSendingProfile.SAFE ? now : null,
-            editedAt: now,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .populate('templateId')
-      .exec();
-
-    if (!saved) {
-      throw new AppException(
-        HttpStatus.CONFLICT,
-        'CAMPAIGN_PROFILE_CHANGE_NOT_ALLOWED',
-        'Campaign status changed before its sending limits could be updated. Refresh and try again.',
-      );
-    }
-
-    return this.toResponse(saved);
-  }
-
   async remove(id: string, authUser: AuthUser): Promise<{ deleted: true; id: string }> {
     const campaign = await this.findOwnedCampaign(id, authUser);
     await this.campaignModel.deleteOne({ _id: campaign._id }).exec();

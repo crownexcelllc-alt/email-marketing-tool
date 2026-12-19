@@ -24,7 +24,6 @@ import {
   resumeCampaign,
   startCampaign,
   updateCampaign,
-  updateCampaignSendingProfile,
 } from '@/lib/api/campaigns';
 import { bulkAddLabelToContacts, updateContact } from '@/lib/api/contacts';
 import { getAllContacts, getContactCategorySummary } from '@/lib/api/contacts';
@@ -809,34 +808,6 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
       setResumingCampaignId(null);
     }
   };
-
-  const handleSwitchProfileAndResume = async (
-    campaign: Campaign,
-    sendingProfile: 'custom' | 'safe',
-  ) => {
-    setResumingCampaignId(campaign.id);
-
-    try {
-      await updateCampaignSendingProfile(campaign.id, sendingProfile);
-      const resumedCampaign = await resumeCampaign(campaign.id);
-      if (resumedCampaign.status === 'paused' && resumedCampaign.limitResumeAt) {
-        toast.success(
-          `${sendingProfile === 'safe' ? 'Safe' : 'Custom'} limits saved. Campaign will resume on ${formatCampaignTimestamp(resumedCampaign.limitResumeAt)}.`,
-        );
-      } else {
-        toast.success(`Campaign resumed using ${sendingProfile} limits.`);
-      }
-      await loadRecentCampaigns();
-      if (detailsCampaign?.id === campaign.id) {
-        setDetailsCampaign(resumedCampaign);
-      }
-    } catch (error: unknown) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setResumingCampaignId(null);
-    }
-  };
-
 
   const handleOpenCampaignAudience = (campaign: Campaign) => {
     void loadCampaignAudience(campaign, 1);
@@ -1751,25 +1722,6 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                                   new Date(campaign.limitResumeAt).getTime() > Date.now()
                                 ? 'Resume at reset'
                                 : 'Resume'}
-                          </Button>
-                        )}
-                        {campaign.status === 'paused' && campaign.channel === 'email' && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="border-sky-700/60 text-sky-300 hover:bg-sky-500/10"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleSwitchProfileAndResume(
-                                campaign,
-                                campaign.sendingProfile === 'safe' ? 'custom' : 'safe',
-                              );
-                            }}
-                            disabled={resumingCampaignId === campaign.id}
-                          >
-                            {campaign.sendingProfile === 'safe'
-                              ? 'Use Custom & Resume'
-                              : 'Use Safe & Resume'}
                           </Button>
                         )}
                         {campaign.status === 'draft' ? (

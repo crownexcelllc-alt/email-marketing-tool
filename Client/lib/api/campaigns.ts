@@ -3,7 +3,6 @@ import { clampPageLimit } from '@/lib/api/pagination';
 import type {
   Campaign,
   CampaignBuilderValues,
-  CampaignSendingProfile,
   CampaignsListResult,
   CampaignsPagination,
   CampaignRecipientDetailsResult,
@@ -219,19 +218,6 @@ export async function updateCampaign(
     method: 'PATCH',
     url: `/campaigns/${campaignId}`,
     data: buildPayload(values, { includeAudienceClears: true }),
-  });
-
-  return normalizeCampaign(payload);
-}
-
-export async function updateCampaignSendingProfile(
-  campaignId: string,
-  sendingProfile: CampaignSendingProfile,
-): Promise<Campaign> {
-  const payload = await apiRequest<unknown, { sendingProfile: CampaignSendingProfile }>({
-    method: 'PATCH',
-    url: `/campaigns/${campaignId}/sending-profile`,
-    data: { sendingProfile },
   });
 
   return normalizeCampaign(payload);
