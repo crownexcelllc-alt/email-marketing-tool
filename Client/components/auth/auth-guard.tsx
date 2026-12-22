@@ -25,7 +25,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
   if (!hydrated || isLoading || !token || !user) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading your workspace...</p>
+        <p className="text-sm text-muted-foreground">Loading your business...</p>
       </div>
     );
   }

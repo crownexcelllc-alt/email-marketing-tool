@@ -39,6 +39,15 @@ export function normalizeContact(input: unknown): Contact {
   }
 
   const labels = getStringArray(record.labels);
+  const creatorRecord = getRecord(record.createdBy);
+  const creatorId = creatorRecord ? getString(creatorRecord, ['id', '_id']) : undefined;
+  const createdBy = creatorRecord && creatorId
+    ? {
+        id: creatorId,
+        fullName: getString(creatorRecord, ['fullName']) ?? '',
+        email: getString(creatorRecord, ['email']) ?? '',
+      }
+    : null;
 
   return {
     id,
@@ -62,6 +71,7 @@ export function normalizeContact(input: unknown): Contact {
     subscriptionStatus: getString(record, ['subscriptionStatus']),
     source: getString(record, ['source']),
     notes: getString(record, ['notes']),
+    createdBy,
     createdAt: getString(record, ['createdAt']),
     updatedAt: getString(record, ['updatedAt']),
   };

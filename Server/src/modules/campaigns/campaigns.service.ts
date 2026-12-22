@@ -260,9 +260,9 @@ export class CampaignsService {
       _id: { $in: audienceContactIds },
       ...sendabilityFilter,
     };
-    const access = await this.workspacesService.getMemberDataAccess(
+    const access = await this.workspacesService.getUserDataAccess(
       campaign.workspaceId.toString(),
-      authUser.sub,
+      authUser,
     );
     appendOwnerScope(filter, access.dataAccess.contacts, authUser.sub);
 
@@ -528,8 +528,8 @@ export class CampaignsService {
         channel: sender.channelType,
         address:
           sender.channelType === SenderChannelType.EMAIL
-            ? sender.email?.email ?? null
-            : sender.whatsapp?.phoneNumber ?? null,
+            ? (sender.email?.email ?? null)
+            : (sender.whatsapp?.phoneNumber ?? null),
       })),
       items,
       pagination: {
@@ -641,12 +641,15 @@ export class CampaignsService {
 
   async update(id: string, dto: UpdateCampaignDto, authUser: AuthUser): Promise<CampaignResponse> {
     const campaign = await this.findOwnedCampaign(id, authUser);
+    const isManuallyPaused =
+      campaign.status === CampaignStatus.PAUSED &&
+      campaign.stopReason === CAMPAIGN_STOP_REASON_MANUAL;
 
-    if (campaign.status !== CampaignStatus.DRAFT) {
+    if (campaign.status !== CampaignStatus.DRAFT && !isManuallyPaused) {
       throw new AppException(
         HttpStatus.BAD_REQUEST,
         'CAMPAIGN_LOCKED',
-        'Only campaigns in DRAFT status can be directly edited. Please duplicate the campaign instead.',
+        'Only draft or manually paused campaigns can be edited. Pause a running campaign before editing it.',
       );
     }
 
@@ -803,12 +806,20 @@ export class CampaignsService {
 
     campaign.editedAt = new Date();
 
+    const updateFilter = isManuallyPaused
+      ? {
+          _id: campaign._id,
+          status: CampaignStatus.PAUSED,
+          stopReason: CAMPAIGN_STOP_REASON_MANUAL,
+        }
+      : { _id: campaign._id, status: CampaignStatus.DRAFT };
     const saved = await this.campaignModel
       .findOneAndUpdate(
-        { _id: campaign._id },
+        updateFilter,
         {
           $set: {
             name: campaign.name,
+            channel: campaign.channel,
             senderAccountIds: campaign.senderAccountIds,
             segmentId: campaign.segmentId,
             contactIds: campaign.contactIds,
@@ -837,7 +848,14 @@ export class CampaignsService {
       )
       .populate('templateId')
       .exec();
-    return this.toResponse(saved || campaign);
+    if (!saved) {
+      throw new AppException(
+        HttpStatus.CONFLICT,
+        'CAMPAIGN_EDIT_STATE_CHANGED',
+        'The campaign status changed while you were editing. Refresh the campaign and try again.',
+      );
+    }
+    return this.toResponse(saved);
   }
 
   async remove(id: string, authUser: AuthUser): Promise<{ deleted: true; id: string }> {
@@ -978,9 +996,7 @@ export class CampaignsService {
 
     if (safeEmailProfile) {
       campaign.sendingProfileStartedAt =
-        campaign.startAt && campaign.startAt.getTime() > Date.now()
-          ? campaign.startAt
-          : new Date();
+        campaign.startAt && campaign.startAt.getTime() > Date.now() ? campaign.startAt : new Date();
     }
     const safeDailyLimit = safeEmailProfile
       ? resolveSafeCampaignDailyLimit(campaign)
@@ -1379,9 +1395,9 @@ export class CampaignsService {
       workspaceId: campaign.workspaceId,
       _id: { $in: audienceContactIds },
     };
-    const access = await this.workspacesService.getMemberDataAccess(
+    const access = await this.workspacesService.getUserDataAccess(
       campaign.workspaceId.toString(),
-      authUser.sub,
+      authUser,
     );
     appendOwnerScope(contactFilter, access.dataAccess.contacts, authUser.sub);
     const contacts = await this.contactModel
@@ -1455,10 +1471,7 @@ export class CampaignsService {
     authUser: AuthUser,
   ): Promise<string[]> {
     const query: Record<string, unknown> = { workspaceId };
-    const access = await this.workspacesService.getMemberDataAccess(
-      workspaceId.toString(),
-      authUser.sub,
-    );
+    const access = await this.workspacesService.getUserDataAccess(workspaceId.toString(), authUser);
     appendOwnerScope(query, access.dataAccess.contacts, authUser.sub);
 
     const normalizedTags = (filters?.tags ?? [])
@@ -1486,7 +1499,7 @@ export class CampaignsService {
     workspaceId: string,
     authUser: AuthUser,
   ): Promise<Types.ObjectId[] | null> {
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     if (access.dataAccess.contacts === 'all') {
       return null;
     }
@@ -1545,7 +1558,7 @@ export class CampaignsService {
       _id: { $in: senderIds },
       channelType,
     };
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     appendOwnerScope(senderFilter, access.dataAccess.senderAccounts, authUser.sub);
     const senders = await this.senderAccountModel
       .find(senderFilter)
@@ -1601,7 +1614,7 @@ export class CampaignsService {
       workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
       channelType,
     };
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     appendOwnerScope(templateFilter, access.dataAccess.templates, authUser.sub);
     const template = await this.templateModel.findOne(templateFilter).select('_id').lean().exec();
 
@@ -1653,7 +1666,7 @@ export class CampaignsService {
       workspaceId: this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID'),
       _id: { $in: contactIds },
     };
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     appendOwnerScope(contactFilter, access.dataAccess.contacts, authUser.sub);
     const contacts = await this.contactModel.find(contactFilter).select('_id').lean().exec();
 

@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
 import { hash } from 'bcryptjs';
@@ -16,6 +16,7 @@ import {
 } from '../workspaces/constants/workspace-data-access';
 import { WorkspaceDocument } from '../workspaces/schemas/workspace.schema';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import { TemplateImagesService } from '../template-images/template-images.service';
 import { CreateAdminUserDto } from './dto/create-admin-user.dto';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
 import {
@@ -32,6 +33,7 @@ export class AdminUsersService {
     private readonly usersService: UsersService,
     private readonly workspacesService: WorkspacesService,
     @InjectConnection() private readonly connection: Connection,
+    @Optional() private readonly templateImagesService?: TemplateImagesService,
   ) {}
 
   async listUsers(): Promise<AdminUserResponse[]> {
@@ -50,8 +52,109 @@ export class AdminUsersService {
     return workspaces.map((ws) => ({ id: ws.id, name: ws.name }));
   }
 
-  async deleteWorkspace(workspaceId: string): Promise<void> {
-    await this.workspacesService.deleteIfEmpty(workspaceId);
+  async deleteWorkspace(workspaceId: string): Promise<{ storageCleanupFailed: boolean }> {
+    const workspace = await this.workspacesService.findById(workspaceId);
+    if (!workspace) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Business not found');
+    }
+
+    const workspaceObjectId = new Types.ObjectId(workspaceId);
+    const session = await this.connection.startSession();
+
+    try {
+      await session.withTransaction(async () => {
+        const currentWorkspace = await this.connection
+          .collection('workspaces')
+          .findOne({ _id: workspaceObjectId }, { session });
+        if (!currentWorkspace) {
+          throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Business not found');
+        }
+
+        const historicalCollections = new Set([
+          'activity_logs',
+          'contact_activities',
+          'send_events',
+          'tracking_events',
+          'whatsapp_webhook_events',
+        ]);
+        const workspaceScopedCollections = new Set(
+          this.connection
+            .modelNames()
+            .map((modelName) => this.connection.model(modelName))
+            .filter((model) => Boolean(model.schema.path('workspaceId')))
+            .map((model) => model.collection.name)
+            .filter(
+              (collectionName) =>
+                collectionName !== 'workspaces' && !historicalCollections.has(collectionName),
+            ),
+        );
+
+        for (const collectionName of workspaceScopedCollections) {
+          await this.connection
+            .collection(collectionName)
+            .deleteMany({ workspaceId: workspaceObjectId }, { session });
+        }
+
+        const usersCollection = this.connection.collection('users');
+        const associatedUsers = await usersCollection
+          .find(
+            { 'workspaces.workspaceId': workspaceObjectId },
+            {
+              session,
+              projection: { _id: 1, workspaces: 1, defaultWorkspaceId: 1, isSuperAdmin: 1 },
+            },
+          )
+          .toArray();
+
+        for (const record of associatedUsers) {
+          const user = record as {
+            _id: Types.ObjectId;
+            workspaces?: Array<{ workspaceId: Types.ObjectId }>;
+            defaultWorkspaceId?: Types.ObjectId | null;
+            isSuperAdmin?: boolean;
+          };
+          const remainingWorkspaces = (user.workspaces ?? []).filter(
+            (membership) => membership.workspaceId.toString() !== workspaceId,
+          );
+
+          if (remainingWorkspaces.length === 0 && !user.isSuperAdmin) {
+            await usersCollection.deleteOne({ _id: user._id }, { session });
+            continue;
+          }
+
+          const currentDefaultWorkspaceId = user.defaultWorkspaceId?.toString();
+          const nextDefaultWorkspaceId = remainingWorkspaces.some(
+            (membership) => membership.workspaceId.toString() === currentDefaultWorkspaceId,
+          )
+            ? user.defaultWorkspaceId
+            : (remainingWorkspaces[0]?.workspaceId ?? null);
+
+          await usersCollection.updateOne(
+            { _id: user._id },
+            {
+              $set: {
+                workspaces: remainingWorkspaces,
+                defaultWorkspaceId: nextDefaultWorkspaceId,
+              },
+            },
+            { session },
+          );
+        }
+
+        await this.connection
+          .collection('workspaces')
+          .deleteOne({ _id: workspaceObjectId }, { session });
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    try {
+      await this.templateImagesService?.deleteWorkspaceStorage(workspaceId);
+      return { storageCleanupFailed: false };
+    } catch {
+      return { storageCleanupFailed: true };
+    }
   }
 
   async updateUserWorkspaceRole(
@@ -59,6 +162,7 @@ export class AdminUsersService {
     workspaceId: string,
     role: WorkspaceRole,
     requestedDataAccess?: Partial<WorkspaceDataAccess>,
+    requestedPermissions?: string[],
   ): Promise<void> {
     const [user, workspace] = await Promise.all([
       this.usersService.findById(userId),
@@ -101,16 +205,23 @@ export class AdminUsersService {
           ...requestedDataAccess,
         }
       : undefined;
+    const permissions =
+      requestedPermissions !== undefined
+        ? this.validatePermissions(requestedPermissions)
+        : undefined;
     const session = await this.connection.startSession();
     try {
       await session.withTransaction(async () => {
-        const userUpdate = await this.connection
-          .collection('users')
-          .updateOne(
-            { _id: userObjectId, 'workspaces.workspaceId': workspaceObjectId },
-            { $set: { 'workspaces.$.role': role } },
-            { session },
-          );
+        const userUpdate = await this.connection.collection('users').updateOne(
+          { _id: userObjectId, 'workspaces.workspaceId': workspaceObjectId },
+          {
+            $set: {
+              'workspaces.$.role': role,
+              ...(permissions ? { permissions } : {}),
+            },
+          },
+          { session },
+        );
         const workspaceUpdate = await this.connection.collection('workspaces').updateOne(
           { _id: workspaceObjectId, 'members.userId': userObjectId },
           {
@@ -149,6 +260,17 @@ export class AdminUsersService {
           HttpStatus.INTERNAL_SERVER_ERROR,
           'WORKSPACE_ROLE_UPDATE_NOT_VERIFIED',
           'The workspace role update could not be verified.',
+        );
+      }
+      if (
+        permissions &&
+        JSON.stringify(updatedUser?.permissions ?? [ALL_PERMISSIONS_WILDCARD]) !==
+          JSON.stringify(permissions)
+      ) {
+        throw new AppException(
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          'USER_PERMISSIONS_UPDATE_NOT_VERIFIED',
+          'The user permissions update could not be verified.',
         );
       }
       if (
@@ -542,7 +664,7 @@ export class AdminUsersService {
       fullName: user.fullName,
       email: user.email,
       isSuperAdmin: user.isSuperAdmin ?? false,
-      permissions: user.permissions?.length ? user.permissions : [ALL_PERMISSIONS_WILDCARD],
+      permissions: user.permissions ?? [ALL_PERMISSIONS_WILDCARD],
       status: user.status ?? UserAccountStatus.ACTIVE,
       workspaces,
       createdAt: user.createdAt,

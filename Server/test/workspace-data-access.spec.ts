@@ -23,12 +23,24 @@ const all: WorkspaceDataAccess = {
   contacts: WorkspaceDataScope.ALL,
   senderAccounts: WorkspaceDataScope.ALL,
   templates: WorkspaceDataScope.ALL,
+  warmup: WorkspaceDataScope.ALL,
+  inbox: WorkspaceDataScope.ALL,
+  segments: WorkspaceDataScope.ALL,
+  analytics: WorkspaceDataScope.ALL,
+  emailVerifier: WorkspaceDataScope.ALL,
+  history: WorkspaceDataScope.ALL,
 };
 const own: WorkspaceDataAccess = {
   campaigns: WorkspaceDataScope.OWN,
   contacts: WorkspaceDataScope.OWN,
   senderAccounts: WorkspaceDataScope.OWN,
   templates: WorkspaceDataScope.OWN,
+  warmup: WorkspaceDataScope.OWN,
+  inbox: WorkspaceDataScope.OWN,
+  segments: WorkspaceDataScope.OWN,
+  analytics: WorkspaceDataScope.OWN,
+  emailVerifier: WorkspaceDataScope.OWN,
+  history: WorkspaceDataScope.OWN,
 };
 
 function hydrateMember(role: WorkspaceRole, dataAccess?: Partial<WorkspaceDataAccess>) {

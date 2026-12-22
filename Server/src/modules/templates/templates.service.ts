@@ -160,7 +160,7 @@ export class TemplatesService {
     const filter: Record<string, unknown> = {
       workspaceId: this.toObjectId(workspaceId),
     };
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     appendOwnerScope(filter, access.dataAccess.templates, authUser.sub);
 
     if (query.channelType) {
@@ -539,7 +539,7 @@ export class TemplatesService {
         _id: this.toObjectId(dto.contactId),
         workspaceId: this.toObjectId(workspaceId),
       };
-      const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+      const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
       appendOwnerScope(contactFilter, access.dataAccess.contacts, authUser.sub);
       const contact = await this.contactModel.findOne(contactFilter).lean().exec();
 
@@ -747,7 +747,7 @@ export class TemplatesService {
 
   private async findOwnedTemplate(id: string, authUser: AuthUser): Promise<TemplateDocument> {
     const workspaceId = await this.resolveWorkspaceId(authUser);
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     const filter: Record<string, unknown> = {
       _id: this.toObjectId(id),
       workspaceId: this.toObjectId(workspaceId),
@@ -780,7 +780,7 @@ export class TemplatesService {
     if (!workspace) {
       throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
     }
-    await this.workspacesService.getMemberDataAccess(authUser.workspaceId, authUser.sub);
+    await this.workspacesService.getUserDataAccess(authUser.workspaceId, authUser);
 
     return authUser.workspaceId;
   }

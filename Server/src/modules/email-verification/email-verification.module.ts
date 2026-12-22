@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
+import { WorkspacesModule } from '../workspaces/workspaces.module';
 import { ContactsModule } from '../contacts/contacts.module';
 import { EmailVerificationController } from './email-verification.controller';
 import { EmailVerificationService } from './email-verification.service';
@@ -15,6 +16,7 @@ import {
   // available here without re-registering the schema (keeps one source of truth).
   imports: [
     AuthModule,
+    WorkspacesModule,
     ContactsModule,
     MongooseModule.forFeature([
       { name: EmailVerificationLog.name, schema: EmailVerificationLogSchema },

@@ -15,6 +15,7 @@ import type { SenderAccount } from '@/lib/types/sender-account';
 interface SenderAccountsTableProps {
   accounts: SenderAccount[];
   isLoading?: boolean;
+  readOnly?: boolean;
   testingId?: string | null;
   deletingId?: string | null;
   onEdit: (account: SenderAccount) => void;
@@ -53,32 +54,17 @@ function IdentifierCell({ account }: { account: SenderAccount }) {
   );
 }
 
-function LoadingRows() {
+function LoadingRows({ readOnly }: { readOnly: boolean }) {
+  const columnCount = readOnly ? 6 : 7;
   return (
     <>
       {Array.from({ length: 5 }).map((_, idx) => (
         <TableRow key={idx}>
-          <TableCell>
-            <Skeleton className="h-4 w-36" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-20" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-44" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-5 w-16" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-5 w-16" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-8 w-36" />
-          </TableCell>
+          {Array.from({ length: columnCount }).map((__, columnIndex) => (
+            <TableCell key={columnIndex}>
+              <Skeleton className={columnIndex === 0 ? 'h-4 w-36' : 'h-4 w-24'} />
+            </TableCell>
+          ))}
         </TableRow>
       ))}
     </>
@@ -88,6 +74,7 @@ function LoadingRows() {
 export function SenderAccountsTable({
   accounts,
   isLoading = false,
+  readOnly = false,
   testingId,
   deletingId,
   onEdit,
@@ -104,15 +91,15 @@ export function SenderAccountsTable({
           <TableHead>Status</TableHead>
           <TableHead>Health</TableHead>
           <TableHead>Last Tested</TableHead>
-          <TableHead className="text-right">Actions</TableHead>
+          {!readOnly ? <TableHead className="text-right">Actions</TableHead> : null}
         </TableRow>
       </TableHeader>
       <TableBody>
         {isLoading ? (
-          <LoadingRows />
+          <LoadingRows readOnly={readOnly} />
         ) : accounts.length === 0 ? (
           <TableRow>
-            <TableCell colSpan={7} className="py-12 text-center text-zinc-500">
+            <TableCell colSpan={readOnly ? 6 : 7} className="py-12 text-center text-zinc-500">
               No sender accounts found.
             </TableCell>
           </TableRow>
@@ -141,7 +128,7 @@ export function SenderAccountsTable({
               <TableCell className="text-sm text-zinc-400">
                 {formatLastTestedAt(account.lastTestedAt)}
               </TableCell>
-              <TableCell>
+              {!readOnly ? <TableCell>
                 <div className="flex justify-end gap-2">
                   <Button
                     type="button"
@@ -175,7 +162,7 @@ export function SenderAccountsTable({
                     {deletingId === account.id ? 'Deleting...' : 'Delete'}
                   </Button>
                 </div>
-              </TableCell>
+              </TableCell> : null}
             </TableRow>
           ))
         )}

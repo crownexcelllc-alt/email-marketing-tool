@@ -28,6 +28,8 @@ import { ReplyDto } from './dto/reply.dto';
 import { SuggestReplyDto } from './dto/suggest-reply.dto';
 import { fetchReplies } from './imap-fetcher';
 import { normalizeInboxText } from './inbox-content.utils';
+import { WorkspacesService } from '../workspaces/workspaces.service';
+import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 import { InboxMessage, InboxMessageDocument } from './schemas/inbox-message.schema';
 import {
   InboxMessageView,
@@ -50,6 +52,7 @@ export class InboxService {
     private readonly contactModel: Model<ContactDocument>,
     private readonly secretsService: SenderAccountSecretsService,
     private readonly aiService: AiReplyService,
+    private readonly workspacesService: WorkspacesService,
     @InjectQueue(INBOX_QUEUE_NAME)
     private readonly queue: Queue,
   ) {}
@@ -225,8 +228,11 @@ export class InboxService {
   async listThreads(authUser: AuthUser, dto: ListThreadsDto): Promise<InboxThreadSummary[]> {
     const workspaceId = this.resolveWorkspaceId(authUser);
     const limit = dto.limit ?? 100;
+    const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
+    if (visibleSenderIds && visibleSenderIds.length === 0) return [];
 
     const match: Record<string, unknown> = { workspaceId };
+    if (visibleSenderIds) match.senderAccountId = { $in: visibleSenderIds };
     if (dto.search) {
       const rx = new RegExp(escapeRegExp(dto.search), 'i');
       match.$or = [{ prospectEmail: rx }, { subject: rx }, { prospectName: rx }];
@@ -285,9 +291,13 @@ export class InboxService {
   async listSent(authUser: AuthUser, limit = 100): Promise<InboxSentItem[]> {
     const workspaceId = this.resolveWorkspaceId(authUser);
     const safeLimit = Math.min(Math.max(Math.trunc(limit) || 100, 1), 200);
+    const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
+    if (visibleSenderIds && visibleSenderIds.length === 0) return [];
 
+    const filter: Record<string, unknown> = { workspaceId, direction: MessageDirection.OUTGOING };
+    if (visibleSenderIds) filter.senderAccountId = { $in: visibleSenderIds };
     const messages = await this.messageModel
-      .find({ workspaceId, direction: MessageDirection.OUTGOING })
+      .find(filter)
       .sort({ receivedAt: -1 })
       .limit(safeLimit)
       .exec();
@@ -308,8 +318,14 @@ export class InboxService {
   /** Returns one conversation and marks its incoming messages read. */
   async getThread(authUser: AuthUser, threadId: string): Promise<InboxThreadDetail> {
     const workspaceId = this.resolveWorkspaceId(authUser);
+    const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
+    if (visibleSenderIds && visibleSenderIds.length === 0) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'INBOX_THREAD_NOT_FOUND', 'Conversation not found.');
+    }
+    const filter: Record<string, unknown> = { workspaceId, threadId };
+    if (visibleSenderIds) filter.senderAccountId = { $in: visibleSenderIds };
     const messages = await this.messageModel
-      .find({ workspaceId, threadId })
+      .find(filter)
       .sort({ receivedAt: 1 })
       .exec();
 
@@ -344,9 +360,16 @@ export class InboxService {
   /** Sends a reply from the mailbox that received the thread, over SMTP. */
   async sendReply(authUser: AuthUser, dto: ReplyDto): Promise<InboxMessageView> {
     const workspaceId = this.resolveWorkspaceId(authUser);
+    const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
+    const incomingFilter: Record<string, unknown> = {
+      workspaceId,
+      threadId: dto.threadId,
+      direction: MessageDirection.INCOMING,
+    };
+    if (visibleSenderIds) incomingFilter.senderAccountId = { $in: visibleSenderIds };
 
     const lastIncoming = await this.messageModel
-      .findOne({ workspaceId, threadId: dto.threadId, direction: MessageDirection.INCOMING })
+      .findOne(incomingFilter)
       .sort({ receivedAt: -1 })
       .exec();
 
@@ -436,6 +459,10 @@ export class InboxService {
   /** Starts a brand-new conversation from a connected mailbox (not a reply). */
   async composeMessage(authUser: AuthUser, dto: ComposeDto): Promise<InboxMessageView> {
     const workspaceId = this.resolveWorkspaceId(authUser);
+    const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
+    if (visibleSenderIds && !visibleSenderIds.some((id) => id.toString() === dto.senderAccountId)) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'SENDER_ACCOUNT_NOT_FOUND', 'Sender account not found.');
+    }
 
     const mailbox = await this.senderModel
       .findOne({
@@ -513,8 +540,11 @@ export class InboxService {
   /** Drafts an AI reply suggestion for a thread (never sends it). */
   async suggestReply(authUser: AuthUser, dto: SuggestReplyDto): Promise<{ suggestion: string }> {
     const workspaceId = this.resolveWorkspaceId(authUser);
+    const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
+    const filter: Record<string, unknown> = { workspaceId, threadId: dto.threadId };
+    if (visibleSenderIds) filter.senderAccountId = { $in: visibleSenderIds };
     const messages = await this.messageModel
-      .find({ workspaceId, threadId: dto.threadId })
+      .find(filter)
       .sort({ receivedAt: 1 })
       .exec();
 
@@ -606,6 +636,18 @@ export class InboxService {
       );
     }
     return new Types.ObjectId(workspaceId);
+  }
+
+  private async visibleSenderIds(
+    workspaceId: Types.ObjectId,
+    authUser: AuthUser,
+  ): Promise<Types.ObjectId[] | null> {
+    const access = await this.workspacesService.getUserDataAccess(workspaceId.toString(), authUser);
+    if (access.dataAccess.inbox === 'all') return null;
+    const filter: Record<string, unknown> = { workspaceId };
+    appendOwnerScope(filter, access.dataAccess.inbox, authUser.sub);
+    const rows = await this.senderModel.find(filter).select('_id').lean().exec();
+    return rows.map((row) => row._id as Types.ObjectId);
   }
 }
 

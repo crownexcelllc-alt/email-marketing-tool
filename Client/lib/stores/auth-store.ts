@@ -16,7 +16,7 @@ import type {
   AuthSession,
   AuthUser,
   LoginInput,
-  LoginOtpResponse,
+  LoginResponse,
   SignupInput,
   SignupOtpResponse,
 } from '@/lib/types/auth';
@@ -24,13 +24,16 @@ import type {
 interface AuthState {
   token: string | null;
   user: AuthUser | null;
+  portalSession: AuthSession | null;
   hydrated: boolean;
   isLoading: boolean;
   setHydrated: (value: boolean) => void;
   initialize: () => Promise<void>;
   setSession: (input: AuthSession) => void;
+  startWorkspaceSession: (input: AuthSession) => void;
+  returnToPortal: () => void;
   clearSession: () => void;
-  login: (input: LoginInput) => Promise<LoginOtpResponse>;
+  login: (input: LoginInput) => Promise<LoginResponse>;
   verifyLoginOtp: (email: string, code: string) => Promise<void>;
   signup: (input: SignupInput) => Promise<SignupOtpResponse>;
   verifySignupOtp: (email: string, code: string) => Promise<void>;
@@ -44,6 +47,7 @@ export const useAuthStore = create<AuthState>()(
     (set, get) => ({
       token: null,
       user: null,
+      portalSession: null,
       hydrated: false,
       isLoading: false,
       setHydrated: (value) => set({ hydrated: value }),
@@ -68,12 +72,30 @@ export const useAuthStore = create<AuthState>()(
         }
       },
       setSession: ({ token, user }) => {
-        set({ token, user });
+        set({ token, user, portalSession: null });
         setAuthCookie(token);
+      },
+      startWorkspaceSession: ({ token, user }) => {
+        const current = get();
+        const portalSession =
+          current.portalSession ??
+          (current.token && current.user ? { token: current.token, user: current.user } : null);
+        set({ token, user, portalSession });
+        setAuthCookie(token);
+      },
+      returnToPortal: () => {
+        const portalSession = get().portalSession;
+        if (!portalSession) return;
+        set({
+          token: portalSession.token,
+          user: portalSession.user,
+          portalSession: null,
+        });
+        setAuthCookie(portalSession.token);
       },
       clearSession: () => {
         clearAuthCookie();
-        set({ token: null, user: null });
+        set({ token: null, user: null, portalSession: null });
       },
       login: async (input) => {
         set({ isLoading: true });
@@ -136,6 +158,7 @@ export const useAuthStore = create<AuthState>()(
       partialize: (state) => ({
         token: state.token,
         user: state.user,
+        portalSession: state.portalSession,
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHydrated(true);

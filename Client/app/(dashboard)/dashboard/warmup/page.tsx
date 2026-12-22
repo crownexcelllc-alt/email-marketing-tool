@@ -21,6 +21,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { HttpClientError } from '@/lib/api/errors';
+import { canEditFeature } from '@/lib/constants/permissions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import { createSenderAccount } from '@/lib/api/sender-accounts';
 import {
   getWarmupEvents,
@@ -47,6 +49,9 @@ const STATUS_STYLES: Record<WarmupSender['warmupStatus'], string> = {
 };
 
 export default function WarmupPage() {
+  const currentUser = useAuthStore((state) => state.user);
+  const canEditWarmup = canEditFeature(currentUser, 'warmup');
+  const canEditSenderAccounts = canEditFeature(currentUser, 'sender_accounts');
   const [overview, setOverview] = useState<WarmupOverview | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
@@ -193,7 +198,7 @@ export default function WarmupPage() {
             each other on a slowly rising schedule, rescue warm-up mail from spam, and auto-reply.
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        {canEditWarmup ? <div className="flex shrink-0 items-center gap-2">
           <Button
             size="sm"
             variant="outline"
@@ -211,7 +216,7 @@ export default function WarmupPage() {
             )}
             Run cycle now
           </Button>
-        </div>
+        </div> : null}
       </div>
 
       {!isLoading && overview && !overview.canRunFullLoop && (
@@ -269,10 +274,10 @@ export default function WarmupPage() {
           ) : !overview || overview.senders.length === 0 ? (
             <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-zinc-400">
               <p>No email sender accounts yet. Add one to start warming up.</p>
-              <Button onClick={() => setIsAddOpen(true)}>
+              {canEditWarmup ? <Button onClick={() => setIsAddOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
                 Add email
-              </Button>
+              </Button> : null}
             </div>
           ) : (
             <Table>
@@ -285,7 +290,7 @@ export default function WarmupPage() {
                   <TableHead className="text-zinc-400">Inbox / Rescued</TableHead>
                   <TableHead className="text-zinc-400">Score</TableHead>
                   <TableHead className="text-zinc-400">IMAP</TableHead>
-                  <TableHead className="text-right text-zinc-400">Actions</TableHead>
+                  {canEditWarmup ? <TableHead className="text-right text-zinc-400">Actions</TableHead> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -329,7 +334,7 @@ export default function WarmupPage() {
                         <span className="text-xs text-zinc-500">not set</span>
                       )}
                     </TableCell>
-                    <TableCell className="text-right">
+                    {canEditWarmup ? <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">
                         <Button
                           size="sm"
@@ -357,7 +362,7 @@ export default function WarmupPage() {
                           {sender.enabled ? 'Pause' : 'Start'}
                         </Button>
                       </div>
-                    </TableCell>
+                    </TableCell> : null}
                   </TableRow>
                 ))}
               </TableBody>
@@ -378,31 +383,31 @@ export default function WarmupPage() {
         loading={eventsLoading}
       />
 
-      <WarmupConfigDialog
+      {canEditWarmup ? <WarmupConfigDialog
         sender={configSender}
         open={isDialogOpen}
         onOpenChange={setIsDialogOpen}
         onSaved={load}
-      />
+      /> : null}
 
-      <WarmupAddEmailDialog
+      {canEditWarmup ? <WarmupAddEmailDialog
         open={isAddOpen}
         onOpenChange={setIsAddOpen}
         senders={overview?.senders ?? []}
         onAddExisting={handleAddExisting}
-        onCreateNew={() => {
+        onCreateNew={canEditSenderAccounts ? () => {
           setIsAddOpen(false);
           setIsCreateOpen(true);
-        }}
+        } : undefined}
         isSubmitting={isSavingSender}
-      />
+      /> : null}
 
-      <SenderAccountFormDialog
+      {canEditWarmup && canEditSenderAccounts ? <SenderAccountFormDialog
         open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
         onSubmit={handleAddSender}
         isSubmitting={isSavingSender}
-      />
+      /> : null}
     </section>
   );
 }

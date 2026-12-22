@@ -26,6 +26,8 @@ export const CONTACTS_TABLE_BASE_COLUMNS: ContactsTableColumn[] = [
   { id: 'company', label: 'Company', type: 'static' },
   { id: 'status', label: 'Status', type: 'static' },
   { id: 'category', label: 'Category', type: 'static' },
+  { id: 'createdBy', label: 'Created By', type: 'static' },
+  { id: 'createdAt', label: 'Created At', type: 'static' },
   { id: 'labels', label: 'Labels', type: 'static' },
 ];
 
@@ -51,6 +53,7 @@ interface ContactsTableProps {
   columns: ContactsTableColumn[];
   visibleColumnIds: string[];
   isLoading?: boolean;
+  readOnly?: boolean;
   selectedIds: string[];
   deletingId?: string | null;
   onToggleSelectAll: (checked: boolean) => void;
@@ -96,6 +99,7 @@ export function ContactsTable({
   columns,
   visibleColumnIds,
   isLoading = false,
+  readOnly = false,
   selectedIds,
   deletingId,
   onToggleSelectAll,
@@ -105,26 +109,30 @@ export function ContactsTable({
 }: ContactsTableProps) {
   const isAllSelected = contacts.length > 0 && selectedIds.length === contacts.length;
   const visibleColumns = columns.filter((column) => visibleColumnIds.includes(column.id));
-  const tableColumnCount = visibleColumns.length + 2;
+  const tableColumnCount = visibleColumns.length + (readOnly ? 0 : 2);
 
   return (
     <Table className="whitespace-nowrap [&_td]:py-2">
       <TableHeader>
         <TableRow>
-          <TableHead className="w-10">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-zinc-700 bg-zinc-900"
-              checked={isAllSelected}
-              onChange={(event) => onToggleSelectAll(event.target.checked)}
-            />
-          </TableHead>
+          {!readOnly ? (
+            <TableHead className="w-10">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-zinc-700 bg-zinc-900"
+                checked={isAllSelected}
+                onChange={(event) => onToggleSelectAll(event.target.checked)}
+              />
+            </TableHead>
+          ) : null}
           {visibleColumns.map((column) => (
             <TableHead key={column.id}>
               <ContactText value={column.label} />
             </TableHead>
           ))}
-          <TableHead className="sticky right-0 border-l bg-white text-center">Actions</TableHead>
+          {!readOnly ? (
+            <TableHead className="sticky right-0 border-l bg-white text-center">Actions</TableHead>
+          ) : null}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -144,14 +152,16 @@ export function ContactsTable({
         ) : (
           contacts.map((contact) => (
             <TableRow key={contact.id}>
-              <TableCell>
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-zinc-700 bg-zinc-900"
-                  checked={selectedIds.includes(contact.id)}
-                  onChange={(event) => onToggleSelect(contact.id, event.target.checked)}
-                />
-              </TableCell>
+              {!readOnly ? (
+                <TableCell>
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-zinc-700 bg-zinc-900"
+                    checked={selectedIds.includes(contact.id)}
+                    onChange={(event) => onToggleSelect(contact.id, event.target.checked)}
+                  />
+                </TableCell>
+              ) : null}
               {visibleColumns.map((column) => {
                 if (column.type === 'custom') {
                   const customValue = column.customFieldKey
@@ -201,6 +211,25 @@ export function ContactsTable({
                         <ContactText value={contact.category} />
                       </TableCell>
                     );
+                  case 'createdBy':
+                    return (
+                      <TableCell key={column.id} className="text-zinc-300">
+                        <ContactText value={contact.createdBy?.fullName || contact.createdBy?.email} />
+                      </TableCell>
+                    );
+                  case 'createdAt': {
+                    const createdAt = contact.createdAt ? new Date(contact.createdAt) : null;
+                    const formattedCreatedAt =
+                      createdAt && !Number.isNaN(createdAt.getTime())
+                        ? createdAt.toLocaleString()
+                        : undefined;
+
+                    return (
+                      <TableCell key={column.id} className="text-zinc-300">
+                        <ContactText value={formattedCreatedAt} />
+                      </TableCell>
+                    );
+                  }
                   case 'labels':
                     return (
                       <TableCell key={column.id}>
@@ -228,7 +257,7 @@ export function ContactsTable({
                     );
                 }
               })}
-              <TableCell className="sticky right-0 border-l bg-white px-2">
+              {!readOnly ? <TableCell className="sticky right-0 border-l bg-white px-2">
                 <div className="flex justify-center gap-1">
                   <Button
                     type="button"
@@ -254,7 +283,7 @@ export function ContactsTable({
                     <Trash2 className="size-4" />
                   </Button>
                 </div>
-              </TableCell>
+              </TableCell> : null}
             </TableRow>
           ))
         )}

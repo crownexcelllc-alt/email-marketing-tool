@@ -35,6 +35,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { getCampaigns, duplicateCampaign, pauseCampaign, resumeCampaign, resendRemainingCampaign } from '@/lib/api/campaigns';
 import { getTemplates } from '@/lib/api/templates';
 import { HttpClientError } from '@/lib/api/errors';
+import { canEditFeature } from '@/lib/constants/permissions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import { getWorkspaceSettings } from '@/lib/api/settings';
 import type { WorkspaceSettings } from '@/lib/types/settings';
 import type { Campaign } from '@/lib/types/campaign';
@@ -125,6 +127,7 @@ interface CampaignCardProps {
   isDuplicating: boolean;
   onSuccess: () => void;
   onShowHistoryDetails: (campaign: Campaign) => void;
+  canEditCampaigns: boolean;
 }
 
 function CampaignCard({
@@ -135,6 +138,7 @@ function CampaignCard({
   isDuplicating,
   onSuccess,
   onShowHistoryDetails,
+  canEditCampaigns,
 }: CampaignCardProps) {
   const template = campaign.templateId ? templateMap.get(campaign.templateId) : undefined;
   const stats = campaign.stats ?? {};
@@ -142,6 +146,7 @@ function CampaignCard({
   const [resendLoading, setResendLoading] = useState(false);
 
   const handleResendRemaining = async () => {
+    if (!canEditCampaigns) return;
     setResendLoading(true);
     try {
       await resendRemainingCampaign(campaign.id);
@@ -155,6 +160,7 @@ function CampaignCard({
   };
 
   const handlePause = async () => {
+    if (!canEditCampaigns) return;
     setActionLoading(true);
     try {
       await pauseCampaign(campaign.id);
@@ -168,6 +174,7 @@ function CampaignCard({
   };
 
   const handleResume = async () => {
+    if (!canEditCampaigns) return;
     setActionLoading(true);
     try {
       await resumeCampaign(campaign.id);
@@ -290,7 +297,7 @@ function CampaignCard({
           </div>
         </div>
 
-        {(showStop || showResume || showStartAgain || showResendRemaining || showAutoResume) && (
+        {canEditCampaigns && (showStop || showResume || showStartAgain || showResendRemaining || showAutoResume) && (
           <div className="shrink-0 flex items-center justify-end sm:border-l sm:border-zinc-200 sm:pl-4 gap-2">
             {showStop && (
               <Button
@@ -420,16 +427,42 @@ function CampaignCard({
                 History Details
               </Button>
             )}
-            {campaign.status === 'draft' ? (
+            {canEditCampaigns &&
+            (campaign.status === 'draft' ||
+              (campaign.status === 'paused' && campaign.stopReason === 'manually stopped')) ? (
               <Button
                 size="sm"
-                className="gap-1.5 bg-black text-white hover:bg-zinc-800"
+                variant={campaign.status === 'draft' ? 'default' : 'outline'}
+                className={
+                  campaign.status === 'draft'
+                    ? 'gap-1.5 bg-black text-white hover:bg-zinc-800'
+                    : 'gap-1.5 border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
+                }
                 onClick={() => onEdit(campaign)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {campaign.status === 'draft' ? 'Edit' : 'Edit paused campaign'}
+              </Button>
+            ) :
+            canEditCampaigns &&
+            (campaign.status === 'running' ||
+              campaign.status === 'scheduled' ||
+              campaign.status === 'paused') ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="cursor-not-allowed gap-1.5 border-zinc-200 bg-zinc-50 text-zinc-400 opacity-60"
+                disabled
+                title={
+                  campaign.status === 'paused'
+                    ? 'This campaign will resume automatically. Pause it manually before editing.'
+                    : 'Pause this campaign before editing.'
+                }
               >
                 <Pencil className="h-3.5 w-3.5" />
                 Edit
               </Button>
-            ) : showHistory ? (
+            ) : canEditCampaigns && showHistory ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -609,6 +642,8 @@ function LoadingSkeleton() {
 
 // ─── Page ───────────────────────────────────────────────────────────────────────
 export default function SegmentsPage() {
+  const currentUser = useAuthStore((state) => state.user);
+  const canEditCampaigns = canEditFeature(currentUser, 'campaigns');
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [templateMap, setTemplateMap] = useState<Map<string, MarketingTemplate>>(new Map());
   const [loading, setLoading] = useState(true);
@@ -656,6 +691,7 @@ export default function SegmentsPage() {
   }, []);
 
   const handleDuplicate = async (campaign: Campaign) => {
+    if (!canEditCampaigns) return;
     setDuplicatingId(campaign.id);
     try {
       const duplicated = await duplicateCampaign(campaign.id);
@@ -1035,6 +1071,7 @@ export default function SegmentsPage() {
               onDuplicate={handleDuplicate}
               isDuplicating={duplicatingId === campaign.id}
               onSuccess={() => void load(page, true)}
+              canEditCampaigns={canEditCampaigns}
               onShowHistoryDetails={(c) => {
                 setHistoryCampaign(c);
                 setIsHistoryOpen(true);

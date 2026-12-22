@@ -20,6 +20,8 @@ async function bootstrap(): Promise<void> {
 
   const apiPrefix = configService.get<string>('app.apiPrefix', { infer: true }) ?? '';
   const port = configService.get<number>('app.port', { infer: true }) ?? 5000;
+  const localTestLoginEnabled =
+    configService.get<boolean>('app.localTestLogin.enabled', { infer: true }) ?? false;
   const requestBodyLimit =
     configService.get<string>('app.requestBodyLimit', { infer: true }) ?? '50mb';
   const corsOrigins = configService.get<string[]>('app.corsOrigins', { infer: true }) ?? [];
@@ -105,7 +107,11 @@ async function bootstrap(): Promise<void> {
   app.useGlobalInterceptors(new ResponseInterceptor());
   app.useGlobalFilters(new GlobalExceptionFilter());
 
-  await app.listen(port);
+  if (localTestLoginEnabled) {
+    await app.listen(port, '127.0.0.1');
+  } else {
+    await app.listen(port);
+  }
   const appUrl = await app.getUrl();
   logger.log(`Application is running at ${appUrl}${normalizedPrefix}`);
   logger.log(`Health check available at ${appUrl}/health`);

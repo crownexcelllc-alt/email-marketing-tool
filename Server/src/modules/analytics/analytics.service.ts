@@ -16,7 +16,7 @@ import { Campaign, CampaignDocument } from '../campaigns/schemas/campaign.schema
 import { EmailSendEventType } from '../email/constants/email.enums';
 import { SendEvent } from '../email/schemas/send-event.schema';
 import { SenderAccount } from '../sender-accounts/schemas/sender-account.schema';
-import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
+import { appendOwnerScope, WorkspaceDataScope } from '../workspaces/constants/workspace-data-access';
 import { engagementTotals, recipientEngagement } from '../tracking/recipient-engagement';
 import { TrackingEvent } from '../tracking/schemas/tracking-event.schema';
 import { WhatsappWebhookEvent } from '../webhooks/schemas/whatsapp-webhook-event.schema';
@@ -45,7 +45,15 @@ export class AnalyticsService {
     filters: EventQueryFiltersDto,
     authUser: AuthUser,
   ): Promise<Record<string, unknown>> {
-    const scope = await resolveCampaignScope(this.workspacesService, authUser);
+    const resolvedScope = await resolveCampaignScope(this.workspacesService, authUser);
+    const access = await this.workspacesService.getUserDataAccess(
+      resolvedScope.workspaceId.toString(),
+      authUser,
+    );
+    const scope: CampaignScope =
+      access.dataAccess.analytics === WorkspaceDataScope.OWN && !resolvedScope.createdBy
+        ? { ...resolvedScope, createdBy: new Types.ObjectId(authUser.sub) }
+        : resolvedScope;
     const workspaceObjectId = scope.workspaceId;
     const campaign = await this.findOwnedCampaignByIdentifier(campaignIdentifier, scope);
     const campaignObjectId = this.toObjectId(campaign.id, 'INVALID_CAMPAIGN_ID');
@@ -584,9 +592,9 @@ export class AnalyticsService {
       }
     }
 
-    const senderAccess = await this.workspacesService.getMemberDataAccess(
+    const senderAccess = await this.workspacesService.getUserDataAccess(
       input.campaign.workspaceId.toString(),
-      input.authUser.sub,
+      input.authUser,
     );
     const senderFilter: Record<string, unknown> = {
       workspaceId: input.campaign.workspaceId,
@@ -681,7 +689,15 @@ export class AnalyticsService {
     filters: EventQueryFiltersDto,
     authUser: AuthUser,
   ): Promise<Record<string, unknown>> {
-    const scope = await resolveCampaignScope(this.workspacesService, authUser);
+    const resolvedScope = await resolveCampaignScope(this.workspacesService, authUser);
+    const access = await this.workspacesService.getUserDataAccess(
+      resolvedScope.workspaceId.toString(),
+      authUser,
+    );
+    const scope: CampaignScope =
+      access.dataAccess.analytics === WorkspaceDataScope.OWN && !resolvedScope.createdBy
+        ? { ...resolvedScope, createdBy: new Types.ObjectId(authUser.sub) }
+        : resolvedScope;
     const workspaceObjectId = scope.workspaceId;
     const senderObjectId = this.toObjectId(senderId, 'INVALID_SENDER_ID');
 
@@ -689,9 +705,9 @@ export class AnalyticsService {
       _id: senderObjectId,
       workspaceId: workspaceObjectId,
     };
-    const senderAccess = await this.workspacesService.getMemberDataAccess(
+    const senderAccess = await this.workspacesService.getUserDataAccess(
       workspaceObjectId.toString(),
-      authUser.sub,
+      authUser,
     );
     appendOwnerScope(senderFilter, senderAccess.dataAccess.senderAccounts, authUser.sub);
     const sender = await this.senderAccountModel.findOne(senderFilter).exec();

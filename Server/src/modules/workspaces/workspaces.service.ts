@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app.exception';
+import { AuthUser } from '../../common/types/auth-user.type';
 import { CreateDefaultWorkspaceDto } from './dto/create-default-workspace.dto';
 import { WorkspaceRole } from './constants/workspace-role.enum';
 import {
@@ -144,6 +145,34 @@ export class WorkspacesService {
       role: member.role,
       dataAccess: resolveWorkspaceDataAccess(member.role, member.dataAccess),
     };
+  }
+
+  /**
+   * Resolve data access for an authenticated workspace user. A verified Super
+   * Admin acting as this exact workspace receives owner-level access while all
+   * queries remain scoped to the selected workspace.
+   */
+  async getUserDataAccess(
+    workspaceId: string,
+    authUser: AuthUser,
+  ): Promise<{ role: WorkspaceRole; dataAccess: WorkspaceDataAccess }> {
+    if (
+      authUser.isSuperAdmin &&
+      authUser.workspaceId === workspaceId &&
+      authUser.actingAsWorkspaceId === workspaceId
+    ) {
+      const workspace = await this.findById(workspaceId);
+      if (!workspace) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
+      }
+
+      return {
+        role: WorkspaceRole.OWNER,
+        dataAccess: resolveWorkspaceDataAccess(WorkspaceRole.OWNER),
+      };
+    }
+
+    return this.getMemberDataAccess(workspaceId, authUser.sub);
   }
 
   async rename(workspaceId: string, name: string): Promise<WorkspaceDocument | null> {

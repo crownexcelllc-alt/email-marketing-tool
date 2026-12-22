@@ -61,6 +61,23 @@ export class SettingsService {
 
   async getSettings(authUser: AuthUser): Promise<WorkspaceSettingsShape> {
     const workspaceId = await this.resolveWorkspaceId(authUser);
+    return this.loadSettingsForWorkspace(workspaceId);
+  }
+
+  async getSettingsForWorkspace(workspaceId: string): Promise<WorkspaceSettingsShape> {
+    if (!Types.ObjectId.isValid(workspaceId)) {
+      throw new AppException(HttpStatus.BAD_REQUEST, 'INVALID_WORKSPACE_ID', 'Invalid workspaceId');
+    }
+
+    const workspace = await this.workspacesService.findById(workspaceId);
+    if (!workspace) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
+    }
+
+    return this.loadSettingsForWorkspace(workspaceId);
+  }
+
+  private async loadSettingsForWorkspace(workspaceId: string): Promise<WorkspaceSettingsShape> {
     const record = await this.settingsModel
       .findOne({ workspaceId: this.toObjectId(workspaceId) })
       .lean()
@@ -69,10 +86,7 @@ export class SettingsService {
     return this.normalizeSettings(record ?? null);
   }
 
-  async updateSettings(
-    patch: unknown,
-    authUser: AuthUser,
-  ): Promise<WorkspaceSettingsShape> {
+  async updateSettings(patch: unknown, authUser: AuthUser): Promise<WorkspaceSettingsShape> {
     const workspaceId = await this.resolveWorkspaceId(authUser);
     const workspaceObjectId = this.toObjectId(workspaceId);
 
@@ -177,10 +191,7 @@ export class SettingsService {
       smtp: smtp
         ? {
             defaultFromName: this.readString(smtp.defaultFromName, current.smtp.defaultFromName),
-            defaultFromEmail: this.readString(
-              smtp.defaultFromEmail,
-              current.smtp.defaultFromEmail,
-            ),
+            defaultFromEmail: this.readString(smtp.defaultFromEmail, current.smtp.defaultFromEmail),
             replyToEmail: this.readString(smtp.replyToEmail, current.smtp.replyToEmail),
             providerType: this.readString(smtp.providerType, current.smtp.providerType),
             trackReplies: this.readBoolean(smtp.trackReplies, current.smtp.trackReplies),
@@ -235,7 +246,6 @@ export class SettingsService {
         : current.tracking,
     };
   }
-
 
   private async resolveWorkspaceId(authUser: AuthUser): Promise<string> {
     if (!authUser.workspaceId) {
@@ -340,4 +350,3 @@ export class SettingsService {
     return Object.prototype.hasOwnProperty.call(obj, prop);
   }
 }
-

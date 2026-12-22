@@ -6,6 +6,7 @@ export interface PublicUserProfile {
   fullName: string;
   email: string;
   defaultWorkspaceId: string | null;
+  workspaceId?: string;
   workspaces: Array<{
     workspaceId: string;
     role: WorkspaceRole;

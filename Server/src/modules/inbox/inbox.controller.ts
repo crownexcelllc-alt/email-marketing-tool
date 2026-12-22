@@ -39,21 +39,25 @@ export class InboxController {
   }
 
   @Post('sync')
+  @RequirePermission(Permission.INBOX, 'edit')
   sync(@CurrentUser() authUser: AuthUser) {
     return this.inboxService.syncReplies(authUser);
   }
 
   @Post('reply')
+  @RequirePermission(Permission.INBOX, 'edit')
   reply(@CurrentUser() authUser: AuthUser, @Body() dto: ReplyDto) {
     return this.inboxService.sendReply(authUser, dto);
   }
 
   @Post('compose')
+  @RequirePermission(Permission.INBOX, 'edit')
   compose(@CurrentUser() authUser: AuthUser, @Body() dto: ComposeDto) {
     return this.inboxService.composeMessage(authUser, dto);
   }
 
   @Post('suggest-reply')
+  @RequirePermission(Permission.INBOX, 'edit')
   suggestReply(@CurrentUser() authUser: AuthUser, @Body() dto: SuggestReplyDto) {
     return this.inboxService.suggestReply(authUser, dto);
   }

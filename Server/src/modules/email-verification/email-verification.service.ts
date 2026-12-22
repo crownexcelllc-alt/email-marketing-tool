@@ -12,6 +12,10 @@ import {
 } from './schemas/email-verification-log.schema';
 import { EmailVerifierService } from './email-verifier.service';
 import { EmailVerificationResult } from './types/email-verification.result';
+import { WorkspacesService } from '../workspaces/workspaces.service';
+import {
+  appendOwnerScope,
+} from '../workspaces/constants/workspace-data-access';
 
 export interface ContactVerificationSummary {
   /** Contacts examined (after scope + skip filters). */
@@ -61,6 +65,7 @@ export class EmailVerificationService {
     private readonly contactModel: Model<ContactDocument>,
     @InjectModel(EmailVerificationLog.name)
     private readonly logModel: Model<EmailVerificationLogDocument>,
+    private readonly workspacesService: WorkspacesService,
   ) {}
 
   private workspaceObjectId(authUser: AuthUser): Types.ObjectId {
@@ -101,8 +106,11 @@ export class EmailVerificationService {
     if (!workspaceId) {
       return [];
     }
+    const filter: Record<string, unknown> = { workspaceId };
+    const access = await this.workspacesService.getUserDataAccess(workspaceId.toString(), authUser);
+    appendOwnerScope(filter, access.dataAccess.emailVerifier, authUser.sub);
     const rows = await this.logModel
-      .find({ workspaceId })
+      .find(filter)
       .sort({ lastCheckedAt: -1 })
       .limit(Math.max(1, Math.min(limit, 200)))
       .lean<
@@ -130,7 +138,10 @@ export class EmailVerificationService {
   /** Clears the workspace's verification history. */
   async clearHistory(authUser: AuthUser): Promise<{ cleared: number }> {
     const workspaceId = this.workspaceObjectId(authUser);
-    const res = await this.logModel.deleteMany({ workspaceId });
+    const filter: Record<string, unknown> = { workspaceId };
+    const access = await this.workspacesService.getUserDataAccess(workspaceId.toString(), authUser);
+    appendOwnerScope(filter, access.dataAccess.emailVerifier, authUser.sub);
+    const res = await this.logModel.deleteMany(filter);
     return { cleared: res.deletedCount ?? 0 };
   }
 
@@ -151,6 +162,7 @@ export class EmailVerificationService {
           filter: { workspaceId, email: r.email },
           update: {
             $set: {
+              createdBy: new Types.ObjectId(authUser.sub),
               deliverability: r.deliverability,
               reason: r.reason,
               score: r.score,

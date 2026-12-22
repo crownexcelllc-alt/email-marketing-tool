@@ -40,6 +40,17 @@ export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'test', 'staging', 'production')
     .default('development'),
+  LOCAL_TEST_LOGIN_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
+  LOCAL_TEST_LOGIN_USERNAME: Joi.when('LOCAL_TEST_LOGIN_ENABLED', {
+    is: true,
+    then: Joi.string().min(3).required(),
+    otherwise: Joi.string().allow('').default(''),
+  }),
+  LOCAL_TEST_LOGIN_PASSWORD: Joi.when('LOCAL_TEST_LOGIN_ENABLED', {
+    is: true,
+    then: Joi.string().min(8).required(),
+    otherwise: Joi.string().allow('').default(''),
+  }),
   PORT: Joi.number().port().default(5000),
   API_PREFIX: Joi.string().allow('').default(''),
   REQUEST_BODY_LIMIT: Joi.string().default('50mb'),
@@ -69,7 +80,10 @@ export const envValidationSchema = Joi.object({
   WHATSAPP_SEND_CONCURRENCY: Joi.number().integer().min(1).default(5),
   WEBHOOK_PROCESSING_CONCURRENCY: Joi.number().integer().min(1).default(5),
   ANALYTICS_AGGREGATION_CONCURRENCY: Joi.number().integer().min(1).default(2),
-  CAMPAIGN_LIMIT_RESET_DELAY_MINUTES: Joi.number().integer().min(1).default(24 * 60),
+  CAMPAIGN_LIMIT_RESET_DELAY_MINUTES: Joi.number()
+    .integer()
+    .min(1)
+    .default(24 * 60),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: Joi.string().allow('').default(''),
   TRACKING_BASE_URL: Joi.when('NODE_ENV', {
     is: Joi.valid('production', 'staging'),

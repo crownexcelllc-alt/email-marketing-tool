@@ -104,6 +104,7 @@ export class ContactsService {
       }),
     );
 
+    await created.populate({ path: 'createdBy', select: 'fullName email' });
     return this.toResponse(created);
   }
 
@@ -134,7 +135,7 @@ export class ContactsService {
       throw new AppException(HttpStatus.BAD_REQUEST, 'CATEGORY_REQUIRED', 'Category is required');
     }
 
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     if (access.dataAccess.contacts !== 'all') {
       throw new AppException(
         HttpStatus.FORBIDDEN,
@@ -193,7 +194,7 @@ export class ContactsService {
       workspaceId: this.toObjectId(workspaceId),
       email: { $ne: null, $exists: true, $not: /^\s*$/ },
     };
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     appendOwnerScope(filter, access.dataAccess.contacts, authUser.sub);
     const andConditions: Record<string, unknown>[] = [];
     const createStartsWithRegex = (value: string): RegExp =>
@@ -317,6 +318,7 @@ export class ContactsService {
     const [items, total] = await Promise.all([
       this.contactModel
         .find(filter)
+        .populate({ path: 'createdBy', select: 'fullName email' })
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -416,7 +418,7 @@ export class ContactsService {
         .exec(),
     ]);
 
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     const workspaceCategories =
       access.dataAccess.contacts === 'all'
         ? await this.workspacesService.listCategories(workspaceId)
@@ -482,6 +484,7 @@ export class ContactsService {
       ]);
     }
 
+    await saved.populate({ path: 'createdBy', select: 'fullName email' });
     return this.toResponse(saved);
   }
 
@@ -996,6 +999,13 @@ export class ContactsService {
   private toResponse(contact: ContactDocument): ContactResponse {
     const labels = contact.labels?.length ? [...contact.labels] : [...contact.tags];
     const category = contact.category || labels[0] || '';
+    const creator = contact.populated('createdBy')
+      ? (contact.createdBy as unknown as {
+          _id: Types.ObjectId;
+          fullName?: string;
+          email?: string;
+        })
+      : null;
 
     return {
       id: contact.id,
@@ -1014,6 +1024,13 @@ export class ContactsService {
       subscriptionStatus: contact.subscriptionStatus,
       source: contact.source,
       notes: contact.notes,
+      createdBy: creator
+        ? {
+            id: creator._id.toString(),
+            fullName: creator.fullName ?? '',
+            email: creator.email ?? '',
+          }
+        : null,
       createdAt: contact.createdAt,
       updatedAt: contact.updatedAt,
     };
@@ -1023,7 +1040,10 @@ export class ContactsService {
     const workspaceId = await this.resolveWorkspaceId(authUser);
     const filter = await this.contactFilter(workspaceId, authUser, { _id: this.toObjectId(id) });
 
-    const contact = await this.contactModel.findOne(filter).exec();
+    const contact = await this.contactModel
+      .findOne(filter)
+      .populate({ path: 'createdBy', select: 'fullName email' })
+      .exec();
 
     if (!contact) {
       throw new AppException(HttpStatus.NOT_FOUND, 'CONTACT_NOT_FOUND', 'Contact not found');
@@ -1049,7 +1069,7 @@ export class ContactsService {
     if (!workspace) {
       throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
     }
-    await this.workspacesService.getMemberDataAccess(authUser.workspaceId, authUser.sub);
+    await this.workspacesService.getUserDataAccess(authUser.workspaceId, authUser);
 
     return authUser.workspaceId;
   }
@@ -1063,7 +1083,7 @@ export class ContactsService {
       workspaceId: this.toObjectId(workspaceId),
       ...conditions,
     };
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     appendOwnerScope(filter, access.dataAccess.contacts, authUser.sub);
     return filter;
   }

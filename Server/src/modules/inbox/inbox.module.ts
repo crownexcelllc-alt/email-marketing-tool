@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
 import { ContactsModule } from '../contacts/contacts.module';
+import { WorkspacesModule } from '../workspaces/workspaces.module';
 import { QUEUE_WORKERS_ENABLED } from '../queue/queue.constants';
 import { SenderAccountsModule } from '../sender-accounts/sender-accounts.module';
 import { AiReplyService } from './ai/ai-reply.service';
@@ -22,6 +23,7 @@ const workerProviders = QUEUE_WORKERS_ENABLED ? [InboxProcessor] : [];
     SenderAccountsModule,
     // ContactsModule exports the Contact model (MongooseModule).
     ContactsModule,
+    WorkspacesModule,
     MongooseModule.forFeature([{ name: InboxMessage.name, schema: InboxMessageSchema }]),
     BullModule.registerQueue({ name: INBOX_QUEUE_NAME }),
   ],

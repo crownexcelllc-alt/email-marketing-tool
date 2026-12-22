@@ -30,6 +30,7 @@ export class SegmentsController {
   constructor(private readonly segmentsService: SegmentsService) {}
 
   @Post()
+  @RequirePermission(Permission.SEGMENTS, 'edit')
   create(
     @Body() dto: CreateSegmentDto,
     @CurrentUser() authUser: AuthUser,
@@ -54,6 +55,7 @@ export class SegmentsController {
   }
 
   @Patch(':id')
+  @RequirePermission(Permission.SEGMENTS, 'edit')
   update(
     @Param('id', ParseObjectIdPipe) id: string,
     @Body() dto: UpdateSegmentDto,
@@ -63,6 +65,7 @@ export class SegmentsController {
   }
 
   @Delete(':id')
+  @RequirePermission(Permission.SEGMENTS, 'edit')
   remove(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -71,6 +74,7 @@ export class SegmentsController {
   }
 
   @Post(':id/contacts')
+  @RequirePermission(Permission.SEGMENTS, 'edit')
   addContacts(
     @Param('id', ParseObjectIdPipe) id: string,
     @Body() dto: AddSegmentContactsDto,
@@ -80,6 +84,7 @@ export class SegmentsController {
   }
 
   @Delete(':id/contacts/:contactId')
+  @RequirePermission(Permission.SEGMENTS, 'edit')
   removeContact(
     @Param('id', ParseObjectIdPipe) id: string,
     @Param('contactId', ParseObjectIdPipe) contactId: string,

@@ -10,6 +10,10 @@ import {
 } from '../contacts/constants/contact.enums';
 import { Contact } from '../contacts/schemas/contact.schema';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import {
+  appendOwnerScope,
+  WorkspaceDataScope,
+} from '../workspaces/constants/workspace-data-access';
 import { SegmentType } from './constants/segment.enums';
 import { AddSegmentContactsDto } from './dto/add-segment-contacts.dto';
 import { CreateSegmentDto } from './dto/create-segment.dto';
@@ -57,6 +61,7 @@ export class SegmentsService {
 
     const segment = new this.segmentModel({
       workspaceId: this.toObjectId(workspaceId),
+      createdBy: this.toObjectId(authUser.sub),
       name: dto.name.trim(),
       description: this.cleanString(dto.description),
       type,
@@ -79,6 +84,9 @@ export class SegmentsService {
     const filter: Record<string, unknown> = {
       workspaceId: this.toObjectId(workspaceId),
     };
+
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
+    appendOwnerScope(filter, access.dataAccess.segments, authUser.sub);
 
     if (query.type) {
       filter.type = query.type;
@@ -249,6 +257,7 @@ export class SegmentsService {
       .findOne({
         _id: this.toObjectId(id),
         workspaceId: this.toObjectId(workspaceId),
+        ...(await this.segmentVisibilityFilter(workspaceId, authUser)),
       })
       .exec();
 
@@ -257,6 +266,15 @@ export class SegmentsService {
     }
 
     return segment;
+  }
+
+  private async segmentVisibilityFilter(
+    workspaceId: string,
+    authUser: AuthUser,
+  ): Promise<Record<string, unknown>> {
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
+    if (access.dataAccess.segments === WorkspaceDataScope.ALL) return {};
+    return { $or: [{ createdBy: this.toObjectId(authUser.sub) }, { createdBy: null }] };
   }
 
   private async resolveWorkspaceId(authUser: AuthUser): Promise<string> {

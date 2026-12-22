@@ -38,6 +38,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { HttpClientError } from '@/lib/api/errors';
+import { canEditFeature } from '@/lib/constants/permissions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import {
   bulkDeleteContacts,
   bulkSetCategoryToContacts,
@@ -122,6 +124,8 @@ function getErrorMessage(error: unknown): string {
 }
 
 export default function ContactsPage() {
+  const currentUser = useAuthStore((state) => state.user);
+  const canEditContacts = canEditFeature(currentUser, 'contacts');
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [, setPagination] = useState<ContactsPagination>(DEFAULT_PAGINATION);
   const router = useRouter();
@@ -603,6 +607,11 @@ export default function ContactsPage() {
 
   return (
     <section className="space-y-5">
+      {!canEditContacts ? (
+        <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          You have view-only access to contacts. Contact an administrator to enable changes.
+        </div>
+      ) : null}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-semibold text-zinc-100">Contacts</h2>
@@ -618,17 +627,21 @@ export default function ContactsPage() {
           <Button variant="outline" onClick={() => setIsAllCategoriesModalOpen(true)}>
             All Categories
           </Button>
-          <Button variant="outline" onClick={() => setIsCategoryDialogOpen(true)}>
-            Add Category
-          </Button>
-          <Button onClick={openCreate}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add Contact
-          </Button>
+          {canEditContacts ? (
+            <>
+              <Button variant="outline" onClick={() => setIsCategoryDialogOpen(true)}>
+                Add Category
+              </Button>
+              <Button onClick={openCreate}>
+                <Plus className="mr-2 h-4 w-4" />
+                Add Contact
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
 
-      <CsvImportCard onPreview={handlePreview} />
+      {canEditContacts ? <CsvImportCard onPreview={handlePreview} /> : null}
 
       <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
         <CardHeader className="space-y-4">
@@ -664,7 +677,7 @@ export default function ContactsPage() {
             </DropdownMenu>
           </div>
 
-          <div className="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+          {canEditContacts ? <div className="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <p className="text-xs text-zinc-400">
                 {selectedIds.length} selected
@@ -732,7 +745,7 @@ export default function ContactsPage() {
                 {isBulkLoading ? 'Processing...' : 'Delete Selected'}
               </Button>
             </div>
-          </div>
+          </div> : null}
         </CardHeader>
         <CardContent className="space-y-4">
           <ContactsTable
@@ -740,6 +753,7 @@ export default function ContactsPage() {
             columns={tableColumns}
             visibleColumnIds={visibleColumnIds}
             isLoading={isLoading}
+            readOnly={!canEditContacts}
             selectedIds={selectedIds}
             deletingId={deletingId}
             onToggleSelectAll={handleToggleSelectAll}
@@ -756,16 +770,16 @@ export default function ContactsPage() {
         </CardContent>
       </Card>
 
-      <ContactFormDialog
+      {canEditContacts ? <ContactFormDialog
         open={isFormOpen}
         onOpenChange={closeForm}
         contact={editingContact}
         categoryOptions={categoryOptions}
         onSubmit={handleSave}
         isSubmitting={isSaving}
-      />
+      /> : null}
 
-      <Dialog open={isCategoryDialogOpen} onOpenChange={setIsCategoryDialogOpen}>
+      {canEditContacts ? <Dialog open={isCategoryDialogOpen} onOpenChange={setIsCategoryDialogOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add Category</DialogTitle>
@@ -814,7 +828,7 @@ export default function ContactsPage() {
             </Button>
           </DialogFooter>
         </DialogContent>
-      </Dialog>
+      </Dialog> : null}
 
       <Dialog open={isAllCategoriesModalOpen} onOpenChange={setIsAllCategoriesModalOpen}>
         <DialogContent>
@@ -859,7 +873,7 @@ export default function ContactsPage() {
                       <span className="text-zinc-400">{item.count}</span>
                     </button>
 
-                    <Button
+                    {canEditContacts ? <Button
                       type="button"
                       variant="ghost"
                       size="icon"
@@ -874,7 +888,7 @@ export default function ContactsPage() {
                       ) : (
                         <Trash2 className="h-4 w-4" />
                       )}
-                    </Button>
+                    </Button> : null}
                   </div>
                 ))
               )}

@@ -32,9 +32,9 @@ export interface SendingLimitsSettings {
   minDelaySeconds: number;
   maxDelaySeconds: number;
   respectSenderLimits: boolean;
-  email?: ChannelLimits;
-  sms?: ChannelLimits;
-  whatsapp?: ChannelLimits;
+  email?: ChannelLimits | null;
+  sms?: ChannelLimits | null;
+  whatsapp?: ChannelLimits | null;
 }
 
 

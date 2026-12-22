@@ -32,8 +32,22 @@ function permissionLabels(permissions: string[]): string {
     return 'No access';
   }
 
-  return permissions
-    .map((value) => PERMISSION_OPTIONS.find((option) => option.value === value)?.label ?? value)
+  const byFeature = new Map<string, 'view' | 'edit'>();
+  for (const grant of permissions) {
+    const match = grant.match(/^([a-z_]+)(?::(view|edit))?$/);
+    if (!match) continue;
+    const feature = match[1];
+    const action: 'view' | 'edit' = match[2] === 'view' ? 'view' : 'edit';
+    const option = PERMISSION_OPTIONS.find((candidate) => candidate.value === feature);
+    if (!option) continue;
+    if (action === 'edit' || !byFeature.has(feature)) byFeature.set(feature, action);
+  }
+
+  return [...byFeature.entries()]
+    .map(([feature, action]) => {
+      const label = PERMISSION_OPTIONS.find((option) => option.value === feature)?.label ?? feature;
+      return action === 'view' ? `${label} (view only)` : `${label} (view and edit)`;
+    })
     .join(', ');
 }
 
@@ -77,7 +91,7 @@ export function AdminUsersTable({
       <TableHeader>
         <TableRow>
           <TableHead>User</TableHead>
-          <TableHead>Workspaces</TableHead>
+          <TableHead>Businesses</TableHead>
           <TableHead>Permissions</TableHead>
           <TableHead>Status</TableHead>
           <TableHead className="text-right">Actions</TableHead>

@@ -13,7 +13,7 @@ import { ContactActivity } from '../tracking/schemas/contact-activity.schema';
 import { TrackingEvent } from '../tracking/schemas/tracking-event.schema';
 import { WhatsappWebhookEvent } from '../webhooks/schemas/whatsapp-webhook-event.schema';
 import { WorkspacesService } from '../workspaces/workspaces.service';
-import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
+import { appendOwnerScope, WorkspaceDataScope } from '../workspaces/constants/workspace-data-access';
 import { HistoryEventSource } from './constants/history.enums';
 import { ListHistoryDto } from './dto/list-history.dto';
 import { HistoryEventResponse, HistoryListResponse } from './types/history.response';
@@ -50,7 +50,15 @@ export class HistoryService {
   ) {}
 
   async listHistory(query: ListHistoryDto, authUser: AuthUser): Promise<HistoryListResponse> {
-    const scope = await resolveCampaignScope(this.workspacesService, authUser);
+    const resolvedScope = await resolveCampaignScope(this.workspacesService, authUser);
+    const access = await this.workspacesService.getUserDataAccess(
+      resolvedScope.workspaceId.toString(),
+      authUser,
+    );
+    const scope =
+      access.dataAccess.history === WorkspaceDataScope.OWN && !resolvedScope.createdBy
+        ? { ...resolvedScope, createdBy: new Types.ObjectId(authUser.sub) }
+        : resolvedScope;
     const workspaceObjectId = scope.workspaceId;
     const normalized = this.normalizeFilters(query, undefined, [
       HistoryEventSource.SEND_EVENT,
@@ -76,7 +84,15 @@ export class HistoryService {
     query: ListHistoryDto,
     authUser: AuthUser,
   ): Promise<HistoryListResponse> {
-    const scope = await resolveCampaignScope(this.workspacesService, authUser);
+    const resolvedScope = await resolveCampaignScope(this.workspacesService, authUser);
+    const access = await this.workspacesService.getUserDataAccess(
+      resolvedScope.workspaceId.toString(),
+      authUser,
+    );
+    const scope =
+      access.dataAccess.history === WorkspaceDataScope.OWN && !resolvedScope.createdBy
+        ? { ...resolvedScope, createdBy: new Types.ObjectId(authUser.sub) }
+        : resolvedScope;
     const workspaceObjectId = scope.workspaceId;
     const contactObjectId = this.toObjectId(contactId, 'INVALID_CONTACT_ID');
 
@@ -84,11 +100,11 @@ export class HistoryService {
       _id: contactObjectId,
       workspaceId: workspaceObjectId,
     };
-    const access = await this.workspacesService.getMemberDataAccess(
+    const contactAccess = await this.workspacesService.getUserDataAccess(
       workspaceObjectId.toString(),
-      authUser.sub,
+      authUser,
     );
-    appendOwnerScope(contactFilter, access.dataAccess.contacts, authUser.sub);
+    appendOwnerScope(contactFilter, contactAccess.dataAccess.contacts, authUser.sub);
     const contact = await this.contactModel.findOne(contactFilter).select('_id').lean().exec();
 
     if (!contact) {

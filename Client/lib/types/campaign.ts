@@ -1,5 +1,5 @@
 export type CampaignChannel = 'email' | 'whatsapp';
-export type CampaignTargetMode = 'segment' | 'contacts' | 'category' | 'city' | 'country';
+export type CampaignTargetMode = 'segment' | 'contacts' | 'category' | 'city' | 'country' | 'creator';
 export type CampaignScheduleMode = 'now' | 'scheduled';
 export type CampaignSendingProfile = 'custom' | 'safe';
 

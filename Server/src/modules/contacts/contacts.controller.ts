@@ -52,6 +52,7 @@ export class ContactsController {
   }
 
   @Post()
+  @RequirePermission(Permission.CONTACTS, 'edit')
   create(
     @Body() dto: CreateContactDto,
     @CurrentUser() authUser: AuthUser,
@@ -60,6 +61,7 @@ export class ContactsController {
   }
 
   @Post('categories')
+  @RequirePermission(Permission.CONTACTS, 'edit')
   createCategory(
     @Body() dto: CreateContactCategoryDto,
     @CurrentUser() authUser: AuthUser,
@@ -86,6 +88,7 @@ export class ContactsController {
   }
 
   @Delete('categories/:category')
+  @RequirePermission(Permission.CONTACTS, 'edit')
   removeCategory(
     @Param('category') category: string,
     @CurrentUser() authUser: AuthUser,
@@ -102,6 +105,7 @@ export class ContactsController {
   }
 
   @Patch(':id')
+  @RequirePermission(Permission.CONTACTS, 'edit')
   update(
     @Param('id', ParseObjectIdPipe) id: string,
     @Body() dto: UpdateContactDto,
@@ -111,6 +115,7 @@ export class ContactsController {
   }
 
   @Delete(':id')
+  @RequirePermission(Permission.CONTACTS, 'edit')
   remove(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -119,6 +124,7 @@ export class ContactsController {
   }
 
   @Post('import')
+  @RequirePermission(Permission.CONTACTS, 'edit')
   @UseInterceptors(FileInterceptor('file'))
   importContacts(
     @UploadedFile() file: Express.Multer.File | undefined,
@@ -129,6 +135,7 @@ export class ContactsController {
   }
 
   @Post('bulk-labels')
+  @RequirePermission(Permission.CONTACTS, 'edit')
   bulkLabelUpdate(
     @Body() dto: BulkTagUpdateDto,
     @CurrentUser() authUser: AuthUser,
@@ -137,6 +144,7 @@ export class ContactsController {
   }
 
   @Post('bulk-category')
+  @RequirePermission(Permission.CONTACTS, 'edit')
   bulkCategoryUpdate(
     @Body() dto: BulkCategoryUpdateDto,
     @CurrentUser() authUser: AuthUser,
@@ -145,6 +153,7 @@ export class ContactsController {
   }
 
   @Post('bulk-tags')
+  @RequirePermission(Permission.CONTACTS, 'edit')
   bulkTagUpdate(
     @Body() dto: BulkTagUpdateDto,
     @CurrentUser() authUser: AuthUser,
@@ -153,6 +162,7 @@ export class ContactsController {
   }
 
   @Post('bulk-delete')
+  @RequirePermission(Permission.CONTACTS, 'edit')
   bulkDelete(
     @Body() dto: BulkDeleteContactsDto,
     @CurrentUser() authUser: AuthUser,

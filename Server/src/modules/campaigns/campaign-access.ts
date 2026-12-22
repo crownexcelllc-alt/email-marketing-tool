@@ -46,6 +46,12 @@ export async function resolveCampaignScope(
     throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
   }
 
+  // A selected-workspace claim is created only for Super Admin sessions and is
+  // revalidated by JwtStrategy against the current workspace before this code.
+  if (user.isSuperAdmin && user.actingAsWorkspaceId === workspace._id.toString()) {
+    return { workspaceId: workspace._id };
+  }
+
   // Use current membership so removal or demotion takes effect on the next request.
   const member = workspace.members.find((entry) => entry.userId.equals(user.sub));
   if (!member) {

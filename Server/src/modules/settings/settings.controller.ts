@@ -22,6 +22,7 @@ export class SettingsController {
   }
 
   @Patch()
+  @RequirePermission(Permission.SETTINGS, 'edit')
   async updateSettings(
     @Body() patch: unknown,
     @CurrentUser() authUser: AuthUser,

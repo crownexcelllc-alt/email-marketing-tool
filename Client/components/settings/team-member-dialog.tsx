@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { TeamPermissionPicker } from '@/components/settings/team-permission-picker';
+import { AccessControlPanel } from '@/components/settings/access-control-panel';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -19,7 +19,6 @@ import type {
   TeamMember,
   UpdateTeamMemberInput,
   WorkspaceDataAccess,
-  WorkspaceDataScope,
 } from '@/lib/types/team';
 
 const DATA_ACCESS_OPTIONS = [
@@ -27,6 +26,12 @@ const DATA_ACCESS_OPTIONS = [
   { key: 'contacts', label: 'Contacts' },
   { key: 'senderAccounts', label: 'Sender emails' },
   { key: 'templates', label: 'Templates' },
+  { key: 'warmup', label: 'Warm-up' },
+  { key: 'inbox', label: 'Inbox' },
+  { key: 'segments', label: 'Segments' },
+  { key: 'analytics', label: 'Analytics' },
+  { key: 'emailVerifier', label: 'Email verifier' },
+  { key: 'history', label: 'History' },
 ] as const;
 
 function defaultDataAccess(role: 'admin' | 'member'): WorkspaceDataAccess {
@@ -35,6 +40,12 @@ function defaultDataAccess(role: 'admin' | 'member'): WorkspaceDataAccess {
     contacts: 'all',
     senderAccounts: 'all',
     templates: 'all',
+    warmup: 'all',
+    inbox: 'all',
+    segments: 'all',
+    analytics: 'all',
+    emailVerifier: 'all',
+    history: 'all',
   };
 }
 
@@ -80,11 +91,6 @@ export function TeamMemberDialog({
     event.preventDefault();
     setError(null);
 
-    if (!fullAccess && permissions.length === 0) {
-      setError('Pick at least one feature, or give full access.');
-      return;
-    }
-
     const chosenPermissions = fullAccess ? [ALL_PERMISSIONS_WILDCARD] : permissions;
 
     if (member) {
@@ -115,7 +121,7 @@ export function TeamMemberDialog({
           <DialogDescription>
             {member
               ? member.email
-              : 'Create a login for a teammate. They will work inside this workspace.'}
+              : 'Create a login for a teammate. They will work inside this business.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -176,45 +182,16 @@ export function TeamMemberDialog({
             </select>
           </div>
 
-          <TeamPermissionPicker
+          <AccessControlPanel
             fullAccess={fullAccess}
             onFullAccessChange={setFullAccess}
             permissions={permissions}
             onPermissionsChange={setPermissions}
+            dataAccess={dataAccess}
+            onDataAccessChange={setDataAccess}
+            dataAccessOptions={DATA_ACCESS_OPTIONS}
+            disabled={isSubmitting}
           />
-
-          <div className="space-y-2 rounded-lg border border-border bg-muted/50 p-3">
-            <div>
-              <Label>Data visibility</Label>
-              <p className="text-xs text-muted-foreground">
-                Choose whether they see their own records or all records in this workspace.
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {DATA_ACCESS_OPTIONS.map(({ key, label }) => (
-                <div key={key} className="space-y-1">
-                  <Label htmlFor={'team-data-' + key} className="text-xs text-muted-foreground">
-                    {label}
-                  </Label>
-                  <select
-                    id={'team-data-' + key}
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
-                    value={dataAccess[key]}
-                    onChange={(event) =>
-                      setDataAccess((current) => ({
-                        ...current,
-                        [key]: event.target.value as WorkspaceDataScope,
-                      }))
-                    }
-                    disabled={isSubmitting}
-                  >
-                    <option value="own">Own only</option>
-                    <option value="all">All workspace data</option>
-                  </select>
-                </div>
-              ))}
-            </div>
-          </div>
 
           {member ? (
             <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3">

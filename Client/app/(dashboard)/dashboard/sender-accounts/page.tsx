@@ -9,6 +9,8 @@ import { SmtpHelpDialog } from '@/components/sender-accounts/smtp-help-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { HttpClientError } from '@/lib/api/errors';
+import { canEditFeature } from '@/lib/constants/permissions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import {
   createSenderAccount,
   deleteSenderAccount,
@@ -35,6 +37,8 @@ function getErrorMessage(error: unknown): string {
 }
 
 export default function SenderAccountsPage() {
+  const currentUser = useAuthStore((state) => state.user);
+  const canEditSenderAccounts = canEditFeature(currentUser, 'sender_accounts');
   const [accounts, setAccounts] = useState<SenderAccount[]>([]);
   const [filter, setFilter] = useState<TypeFilter>('all');
   const [isLoading, setIsLoading] = useState(true);
@@ -179,10 +183,12 @@ export default function SenderAccountsPage() {
             <HelpCircle className="mr-1.5 h-4 w-4 text-zinc-400" />
             Info / Help
           </Button>
-          <Button onClick={openCreate}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add Sender Account
-          </Button>
+          {canEditSenderAccounts ? (
+            <Button onClick={openCreate}>
+              <Plus className="mr-2 h-4 w-4" />
+              Add Sender Account
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -207,6 +213,7 @@ export default function SenderAccountsPage() {
           <SenderAccountsTable
             accounts={filteredAccounts}
             isLoading={isLoading}
+            readOnly={!canEditSenderAccounts}
             testingId={testingId}
             deletingId={deletingId}
             onEdit={openEdit}
@@ -216,14 +223,14 @@ export default function SenderAccountsPage() {
         </CardContent>
       </Card>
 
-      <SenderAccountFormDialog
+      {canEditSenderAccounts ? <SenderAccountFormDialog
         open={isDialogOpen}
         onOpenChange={closeDialog}
         account={editingAccount}
         onSubmit={handleSave}
         isSubmitting={isSaving}
         onRevealSmtpPassword={handleRevealSmtpPassword}
-      />
+      /> : null}
 
       <SmtpHelpDialog
         open={isHelpOpen}

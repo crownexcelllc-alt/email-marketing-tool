@@ -20,6 +20,24 @@ export class WorkspaceDataAccessSettings {
 
   @Prop({ type: String, enum: WORKSPACE_DATA_SCOPE_VALUES, required: true })
   templates!: WorkspaceDataScope;
+
+  @Prop({ type: String, enum: WORKSPACE_DATA_SCOPE_VALUES, required: true })
+  warmup!: WorkspaceDataScope;
+
+  @Prop({ type: String, enum: WORKSPACE_DATA_SCOPE_VALUES, required: true })
+  inbox!: WorkspaceDataScope;
+
+  @Prop({ type: String, enum: WORKSPACE_DATA_SCOPE_VALUES, required: true })
+  segments!: WorkspaceDataScope;
+
+  @Prop({ type: String, enum: WORKSPACE_DATA_SCOPE_VALUES, required: true })
+  analytics!: WorkspaceDataScope;
+
+  @Prop({ type: String, enum: WORKSPACE_DATA_SCOPE_VALUES, required: true })
+  emailVerifier!: WorkspaceDataScope;
+
+  @Prop({ type: String, enum: WORKSPACE_DATA_SCOPE_VALUES, required: true })
+  history!: WorkspaceDataScope;
 }
 
 const WorkspaceDataAccessSchema = SchemaFactory.createForClass(WorkspaceDataAccessSettings);
@@ -49,6 +67,9 @@ export class Workspace {
 
   @Prop({ type: [WorkspaceMember], default: [] })
   members!: WorkspaceMember[];
+
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export type WorkspaceDocument = HydratedDocument<Workspace>;

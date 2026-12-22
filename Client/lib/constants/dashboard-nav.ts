@@ -14,6 +14,7 @@ import {
   SendHorizontal,
   Settings,
   ShieldCheck,
+  UsersRound,
 } from 'lucide-react';
 import { ROUTES } from '@/lib/constants/routes';
 import type { Permission } from '@/lib/constants/permissions';
@@ -76,13 +77,19 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   },
   { label: 'History', href: ROUTES.dashboard.history, icon: History, permission: 'history' },
   {
+    label: 'Team and Users',
+    href: ROUTES.dashboard.team,
+    icon: UsersRound,
+    permission: 'team',
+  },
+  {
     label: 'Settings',
     href: ROUTES.dashboard.settings,
     icon: Settings,
     permission: 'settings',
   },
   {
-    label: 'Admin',
+    label: 'Super Admin',
     href: ROUTES.dashboard.admin,
     icon: ShieldCheck,
     superAdminOnly: true,

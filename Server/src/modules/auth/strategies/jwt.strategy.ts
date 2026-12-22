@@ -7,6 +7,7 @@ import { ALL_PERMISSIONS_WILDCARD } from '../../../common/constants/permission.e
 import { AuthUser } from '../../../common/types/auth-user.type';
 import { UserAccountStatus } from '../../users/schemas/user.schema';
 import { UsersService } from '../../users/users.service';
+import { WorkspacesService } from '../../workspaces/workspaces.service';
 import { JwtPayload } from '../interfaces/jwt-payload.interface';
 
 @Injectable()
@@ -14,6 +15,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     configService: ConfigService,
     private readonly usersService: UsersService,
+    private readonly workspacesService: WorkspacesService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -38,6 +40,27 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         'ACCOUNT_DISABLED',
         'Your account has been disabled. Contact your administrator.',
       );
+    }
+
+    if (user.isSuperAdmin && payload.actingAsWorkspaceId) {
+      if (payload.workspaceId !== payload.actingAsWorkspaceId) {
+        throw new AppException(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Unauthorized');
+      }
+
+      const workspace = await this.workspacesService.findById(payload.actingAsWorkspaceId);
+      if (!workspace) {
+        throw new AppException(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Unauthorized');
+      }
+
+      return {
+        sub: user.id,
+        email: user.email,
+        workspaceId: workspace.id,
+        actingAsWorkspaceId: workspace.id,
+        roles: [],
+        isSuperAdmin: true,
+        permissions: user.permissions ?? [ALL_PERMISSIONS_WILDCARD],
+      };
     }
 
     let workspaceId = payload.workspaceId;
@@ -67,7 +90,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       workspaceId,
       roles,
       isSuperAdmin: user.isSuperAdmin ?? false,
-      permissions: user.permissions?.length ? user.permissions : [ALL_PERMISSIONS_WILDCARD],
+      permissions: user.permissions ?? [ALL_PERMISSIONS_WILDCARD],
     };
   }
 }

@@ -21,7 +21,7 @@ interface WarmupAddEmailDialogProps {
   /** Enable warm-up for an existing sender account. */
   onAddExisting: (senderId: string) => Promise<void> | void;
   /** Switch to the full "create a new mailbox" form. */
-  onCreateNew: () => void;
+  onCreateNew?: () => void;
   isSubmitting: boolean;
 }
 
@@ -97,14 +97,16 @@ export function WarmupAddEmailDialog({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onCreateNew}
-            className="flex w-full items-center gap-2 rounded-lg border border-dashed border-zinc-700 px-3 py-2 text-sm text-zinc-300 transition-colors hover:bg-zinc-900"
-          >
-            <Plus className="h-4 w-4" />
-            Create a new mailbox instead
-          </button>
+          {onCreateNew ? (
+            <button
+              type="button"
+              onClick={onCreateNew}
+              className="flex w-full items-center gap-2 rounded-lg border border-dashed border-zinc-700 px-3 py-2 text-sm text-zinc-300 transition-colors hover:bg-zinc-900"
+            >
+              <Plus className="h-4 w-4" />
+              Create a new mailbox instead
+            </button>
+          ) : null}
         </div>
 
         <DialogFooter>

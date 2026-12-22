@@ -39,6 +39,7 @@ export class WarmupController {
 
   /** Enable/disable warmup, tune the ramp, or attach IMAP credentials. */
   @Patch('senders/:id')
+  @RequirePermission(Permission.WARMUP, 'edit')
   update(
     @Param('id', ParseObjectIdPipe) id: string,
     @Body() dto: UpdateWarmupDto,
@@ -49,12 +50,14 @@ export class WarmupController {
 
   /** Verify the saved IMAP credentials and locate the spam folder. */
   @Post('senders/:id/test-imap')
+  @RequirePermission(Permission.WARMUP, 'edit')
   testImap(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() authUser: AuthUser) {
     return this.warmupService.testImap(id, authUser);
   }
 
   /** Kick off one warmup cycle immediately for the current workspace. */
   @Post('run-now')
+  @RequirePermission(Permission.WARMUP, 'edit')
   runNow(@CurrentUser() authUser: AuthUser) {
     return this.warmupService.runNow(authUser);
   }

@@ -16,6 +16,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { HttpClientError } from '@/lib/api/errors';
+import { canEditFeature } from '@/lib/constants/permissions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import {
   getMjmlProviderStatus,
   getMjmlProviderTemplates,
@@ -158,6 +160,8 @@ function LayoutPresetThumbnail({ preset }: { preset: PrebuiltLayoutPreset }) {
 }
 
 export default function TemplatesPage() {
+  const currentUser = useAuthStore((state) => state.user);
+  const canEditTemplates = canEditFeature(currentUser, 'templates');
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
@@ -414,14 +418,14 @@ export default function TemplatesPage() {
           <p className="text-sm text-zinc-400">Create personal templates or browse the professional library.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
+          {canEditTemplates ? <button
             type="button"
             className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500"
             onClick={openCreateTemplateDialog}
           >
             <PlusCircle className="h-4 w-4" />
             Add Template
-          </button>
+          </button> : null}
           <button
             type="button"
             className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm font-semibold text-zinc-100 transition hover:bg-zinc-700"

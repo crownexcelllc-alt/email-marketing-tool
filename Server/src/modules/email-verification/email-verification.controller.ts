@@ -1,7 +1,10 @@
 import { Body, Controller, Delete, Get, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permission } from '../../common/constants/permission.enum';
-import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import {
+  RequireAllPermissions,
+  RequirePermission,
+} from '../../common/decorators/require-permission.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -23,6 +26,7 @@ export class EmailVerificationController {
 
   /** Verify a single address and return the full breakdown. */
   @Post('verify')
+  @RequirePermission(Permission.EMAIL_VERIFIER, 'edit')
   verify(
     @Body() dto: VerifyEmailDto,
     @CurrentUser() authUser: AuthUser,
@@ -32,6 +36,7 @@ export class EmailVerificationController {
 
   /** Verify a list of pasted/uploaded addresses. */
   @Post('verify-batch')
+  @RequirePermission(Permission.EMAIL_VERIFIER, 'edit')
   verifyBatch(
     @Body() dto: VerifyEmailsDto,
     @CurrentUser() authUser: AuthUser,
@@ -41,6 +46,10 @@ export class EmailVerificationController {
 
   /** Verify stored contacts and persist the resulting email status. */
   @Post('verify-contacts')
+  @RequireAllPermissions(
+    { permission: Permission.EMAIL_VERIFIER, action: 'edit' },
+    { permission: Permission.CONTACTS, action: 'edit' },
+  )
   verifyContacts(
     @Body() dto: VerifyContactsDto,
     @CurrentUser() authUser: AuthUser,
@@ -56,6 +65,7 @@ export class EmailVerificationController {
 
   /** Clears the workspace's verification history. */
   @Delete('history')
+  @RequirePermission(Permission.EMAIL_VERIFIER, 'edit')
   clearHistory(@CurrentUser() authUser: AuthUser): Promise<{ cleared: number }> {
     return this.service.clearHistory(authUser);
   }

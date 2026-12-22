@@ -45,6 +45,7 @@ export class CampaignsController {
   ) {}
 
   @Post('test-email')
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   @HttpCode(HttpStatus.OK)
   sendTestEmail(
     @Body() dto: SendTestEmailDto,
@@ -62,6 +63,7 @@ export class CampaignsController {
   }
 
   @Post()
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   create(
     @Body() dto: CreateCampaignDto,
     @CurrentUser() authUser: AuthUser,
@@ -122,6 +124,7 @@ export class CampaignsController {
   }
 
   @Patch(':id')
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   update(
     @Param('id', ParseObjectIdPipe) id: string,
     @Body() dto: UpdateCampaignDto,
@@ -131,6 +134,7 @@ export class CampaignsController {
   }
 
   @Post(':id/start')
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   start(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -141,6 +145,7 @@ export class CampaignsController {
   }
 
   @Post(':id/pause')
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   pause(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -149,6 +154,7 @@ export class CampaignsController {
   }
 
   @Post(':id/resume')
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   resume(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -165,6 +171,7 @@ export class CampaignsController {
   }
 
   @Post(':id/resend-remaining')
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   resendRemaining(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -173,6 +180,7 @@ export class CampaignsController {
   }
 
   @Post(':id/cancel')
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   cancel(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -181,6 +189,7 @@ export class CampaignsController {
   }
 
   @Delete(':id')
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   remove(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -189,6 +198,7 @@ export class CampaignsController {
   }
 
   @Post(':id/duplicate')
+  @RequirePermission(Permission.CAMPAIGNS, 'edit')
   duplicate(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,

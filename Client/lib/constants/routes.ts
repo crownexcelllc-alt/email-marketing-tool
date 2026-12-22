@@ -16,6 +16,8 @@ export const ROUTES = {
     templates: '/dashboard/templates',
     analytics: '/dashboard/analytics',
     history: '/dashboard/history',
+    team: '/dashboard/team',
+    business: '/dashboard/business',
     settings: '/dashboard/settings',
     admin: '/dashboard/admin',
     logs: '/dashboard/logs',

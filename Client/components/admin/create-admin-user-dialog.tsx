@@ -13,9 +13,10 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { PERMISSION_OPTIONS } from '@/lib/constants/permissions';
+import { AccessControlPanel } from '@/components/settings/access-control-panel';
+import { ALL_PERMISSIONS_WILDCARD } from '@/lib/constants/permissions';
 import type { AdminWorkspaceOption, CreateAdminUserInput } from '@/lib/types/admin';
-import type { WorkspaceDataAccess, WorkspaceDataScope } from '@/lib/types/team';
+import type { WorkspaceDataAccess } from '@/lib/types/team';
 
 interface CreateAdminUserDialogProps {
   open: boolean;
@@ -35,18 +36,17 @@ const EMPTY_FORM = {
   workspaceRole: 'member' as const,
 };
 
-const DATA_ACCESS_OPTIONS = [
-  { key: 'campaigns', label: 'Campaigns' },
-  { key: 'contacts', label: 'Contacts' },
-  { key: 'senderAccounts', label: 'Sender emails' },
-  { key: 'templates', label: 'Templates' },
-] as const;
-
 const DEFAULT_DATA_ACCESS: WorkspaceDataAccess = {
   campaigns: 'own',
   contacts: 'all',
   senderAccounts: 'all',
   templates: 'all',
+  warmup: 'all',
+  inbox: 'all',
+  segments: 'all',
+  analytics: 'all',
+  emailVerifier: 'all',
+  history: 'all',
 };
 
 export function CreateAdminUserDialog({
@@ -58,19 +58,11 @@ export function CreateAdminUserDialog({
 }: CreateAdminUserDialogProps) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [showPassword, setShowPassword] = useState(false);
+  const [fullFeatureAccess, setFullFeatureAccess] = useState(true);
   const [workspaceName, setWorkspaceName] = useState('');
   const [isWorkspaceFormOpen, setIsWorkspaceFormOpen] = useState(false);
   const [workspaceDataAccess, setWorkspaceDataAccess] =
     useState<WorkspaceDataAccess>(DEFAULT_DATA_ACCESS);
-
-  const togglePermission = (value: string) => {
-    setForm((prev) => ({
-      ...prev,
-      permissions: prev.permissions.includes(value)
-        ? prev.permissions.filter((p) => p !== value)
-        : [...prev.permissions, value],
-    }));
-  };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -85,7 +77,11 @@ export function CreateAdminUserDialog({
       email: form.email.trim(),
       password: form.password,
       isSuperAdmin: form.isSuperAdmin,
-      permissions: form.isSuperAdmin ? undefined : form.permissions,
+      permissions: form.isSuperAdmin
+        ? undefined
+        : fullFeatureAccess
+          ? [ALL_PERMISSIONS_WILDCARD]
+          : form.permissions,
       workspaceId: form.workspaceId || undefined,
       workspaceRole: form.workspaceId ? form.workspaceRole : undefined,
       dataAccess: form.workspaceId ? workspaceDataAccess : undefined,
@@ -154,7 +150,7 @@ export function CreateAdminUserDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0 space-y-2">
-              <Label htmlFor="workspaceId">Attach to Workspace</Label>
+              <Label htmlFor="workspaceId">Attach to Business</Label>
               <div className="flex gap-2">
                 <select
                   id="workspaceId"
@@ -172,7 +168,7 @@ export function CreateAdminUserDialog({
                     }
                   }}
                 >
-                  <option value="">Select a workspace</option>
+                  <option value="">Select a business</option>
                   {workspaceOptions.map((ws) => (
                     <option key={ws.id} value={ws.id}>
                       {ws.name}
@@ -183,8 +179,8 @@ export function CreateAdminUserDialog({
                   type="button"
                   variant="outline"
                   className="h-10 w-10 shrink-0 border-zinc-700 p-0 text-zinc-200 hover:bg-zinc-800"
-                  title="Create workspace"
-                  aria-label="Create workspace"
+                  title="Create business"
+                  aria-label="Create business"
                   onClick={() => {
                     setIsWorkspaceFormOpen((open) => {
                       const nextOpen = !open;
@@ -205,8 +201,8 @@ export function CreateAdminUserDialog({
                     autoFocus
                     value={workspaceName}
                     onChange={(event) => setWorkspaceName(event.target.value)}
-                    placeholder="Workspace name"
-                    aria-label="Workspace name"
+                    placeholder="Business name"
+                    aria-label="Business name"
                     minLength={2}
                     maxLength={120}
                   />
@@ -215,7 +211,7 @@ export function CreateAdminUserDialog({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="workspaceRole">Workspace Role</Label>
+              <Label htmlFor="workspaceRole">Business Role</Label>
               <select
                 id="workspaceRole"
                 className="h-10 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 disabled:opacity-50"
@@ -237,43 +233,6 @@ export function CreateAdminUserDialog({
             </div>
           </div>
 
-          <section className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3">
-            <div className="space-y-1">
-              <h3 className="text-sm font-medium text-zinc-100">Workspace roles</h3>
-              <p className="text-xs text-zinc-500">
-                Set this user&apos;s role and choose which data they can see in the selected workspace.
-              </p>
-            </div>
-            {form.workspaceId ? (
-              <div className="grid gap-2 sm:grid-cols-2">
-                {DATA_ACCESS_OPTIONS.map(({ key, label }) => (
-                  <label key={key} className="space-y-1 text-xs text-zinc-400">
-                    <span className="block">{label}</span>
-                    <select
-                      aria-label={`${label} visibility`}
-                      className="h-9 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
-                      value={workspaceDataAccess[key]}
-                      onChange={(event) =>
-                        setWorkspaceDataAccess((current) => ({
-                          ...current,
-                          [key]: event.target.value as WorkspaceDataScope,
-                        }))
-                      }
-                      disabled={isSubmitting}
-                    >
-                      <option value="own">Own only</option>
-                      <option value="all">All workspace data</option>
-                    </select>
-                  </label>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-zinc-500">
-                A newly created workspace starts with full owner access.
-              </p>
-            )}
-          </section>
-
           <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3">
             <input
               type="checkbox"
@@ -284,34 +243,23 @@ export function CreateAdminUserDialog({
             <span>
               <span className="block text-sm font-medium text-zinc-100">Super Admin</span>
               <span className="block text-xs text-zinc-500">
-                Full, unrestricted control over every account, workspace, and feature.
+                Full, unrestricted control over every account, business, and feature.
               </span>
             </span>
           </label>
 
           {!form.isSuperAdmin ? (
-            <div className="space-y-2">
-              <Label>Permissions</Label>
-              <p className="text-xs text-zinc-500">
-                Leave all unchecked to grant unrestricted access (default behavior).
-              </p>
-              <div className="grid grid-cols-2 gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3">
-                {PERMISSION_OPTIONS.map((option) => (
-                  <label
-                    key={option.value}
-                    className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300"
-                  >
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded border-zinc-700 accent-emerald-600"
-                      checked={form.permissions.includes(option.value)}
-                      onChange={() => togglePermission(option.value)}
-                    />
-                    {option.label}
-                  </label>
-                ))}
-              </div>
-            </div>
+            <AccessControlPanel
+              fullAccess={fullFeatureAccess}
+              onFullAccessChange={setFullFeatureAccess}
+              permissions={form.permissions}
+              onPermissionsChange={(permissions) => setForm((previous) => ({ ...previous, permissions }))}
+              dataAccess={workspaceDataAccess}
+              onDataAccessChange={setWorkspaceDataAccess}
+              dataVisibilityDisabled={!form.workspaceId}
+              dataVisibilityEmptyText="Select an existing business to configure data visibility. A newly created business starts with full owner access."
+              disabled={isSubmitting}
+            />
           ) : null}
 
           <DialogFooter>

@@ -1,11 +1,15 @@
 import { apiRequest } from '@/lib/api/fetcher';
+import { normalizeSession } from '@/lib/api/auth';
 import type {
+  AdminBusinessDetails,
+  AdminBusinessSummary,
   AdminUser,
   AdminWorkspaceOption,
   CreateAdminUserInput,
   WorkspaceRole,
   UpdateAdminUserInput,
 } from '@/lib/types/admin';
+import type { AuthSession } from '@/lib/types/auth';
 import type { WorkspaceDataAccess } from '@/lib/types/team';
 
 export async function listAdminUsers(): Promise<AdminUser[]> {
@@ -16,8 +20,37 @@ export async function listAdminWorkspaceOptions(): Promise<AdminWorkspaceOption[
   return apiRequest<AdminWorkspaceOption[]>({ method: 'GET', url: '/admin/users/workspaces' });
 }
 
-export async function deleteAdminWorkspace(id: string): Promise<void> {
-  await apiRequest<{ status: string }>({
+export async function listAdminBusinesses(): Promise<AdminBusinessSummary[]> {
+  return apiRequest<AdminBusinessSummary[]>({ method: 'GET', url: '/admin/businesses' });
+}
+
+export async function getAdminBusiness(id: string): Promise<AdminBusinessDetails> {
+  return apiRequest<AdminBusinessDetails>({ method: 'GET', url: `/admin/businesses/${id}` });
+}
+
+export async function startAdminBusinessSession(id: string): Promise<AuthSession> {
+  const payload = await apiRequest<unknown>({
+    method: 'POST',
+    url: `/admin/businesses/${id}/session`,
+  });
+  return normalizeSession(payload);
+}
+
+export async function startAdminBusinessUserSession(
+  businessId: string,
+  userId: string,
+): Promise<AuthSession> {
+  const payload = await apiRequest<unknown>({
+    method: 'POST',
+    url: `/admin/businesses/${businessId}/users/${userId}/session`,
+  });
+  return normalizeSession(payload);
+}
+
+export async function deleteAdminWorkspace(
+  id: string,
+): Promise<{ storageCleanupFailed: boolean }> {
+  return apiRequest<{ status: string; storageCleanupFailed: boolean }>({
     method: 'DELETE',
     url: `/admin/users/workspaces/${id}`,
   });
@@ -50,11 +83,15 @@ export async function updateAdminUserWorkspaceRole(
   workspaceId: string,
   role: WorkspaceRole,
   dataAccess: WorkspaceDataAccess,
+  permissions?: string[],
 ): Promise<void> {
-  await apiRequest<{ status: string }, { role: WorkspaceRole; dataAccess: WorkspaceDataAccess }>({
+  await apiRequest<
+    { status: string },
+    { role: WorkspaceRole; dataAccess: WorkspaceDataAccess; permissions?: string[] }
+  >({
     method: 'PATCH',
     url: '/admin/users/' + userId + '/workspaces/' + workspaceId + '/role',
-    data: { role, dataAccess },
+    data: { role, dataAccess, permissions },
   });
 }
 

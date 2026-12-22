@@ -13,6 +13,12 @@ export interface WorkspaceDataAccess {
   contacts: WorkspaceDataScope;
   senderAccounts: WorkspaceDataScope;
   templates: WorkspaceDataScope;
+  warmup: WorkspaceDataScope;
+  inbox: WorkspaceDataScope;
+  segments: WorkspaceDataScope;
+  analytics: WorkspaceDataScope;
+  emailVerifier: WorkspaceDataScope;
+  history: WorkspaceDataScope;
 }
 
 /** Keeps existing workspace behavior for memberships without explicit scopes. */
@@ -22,6 +28,12 @@ export function defaultWorkspaceDataAccess(role: WorkspaceRole): WorkspaceDataAc
     contacts: WorkspaceDataScope.ALL,
     senderAccounts: WorkspaceDataScope.ALL,
     templates: WorkspaceDataScope.ALL,
+    warmup: WorkspaceDataScope.ALL,
+    inbox: WorkspaceDataScope.ALL,
+    segments: WorkspaceDataScope.ALL,
+    analytics: WorkspaceDataScope.ALL,
+    emailVerifier: WorkspaceDataScope.ALL,
+    history: WorkspaceDataScope.ALL,
   };
 }
 
@@ -38,6 +50,12 @@ export function resolveWorkspaceDataAccess(
     contacts: access?.contacts ?? defaults.contacts,
     senderAccounts: access?.senderAccounts ?? defaults.senderAccounts,
     templates: access?.templates ?? defaults.templates,
+    warmup: access?.warmup ?? defaults.warmup,
+    inbox: access?.inbox ?? defaults.inbox,
+    segments: access?.segments ?? defaults.segments,
+    analytics: access?.analytics ?? defaults.analytics,
+    emailVerifier: access?.emailVerifier ?? defaults.emailVerifier,
+    history: access?.history ?? defaults.history,
   };
 }
 

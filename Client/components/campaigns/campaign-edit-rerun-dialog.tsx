@@ -182,6 +182,8 @@ export function CampaignEditRerunDialog({ open, campaign, onOpenChange, onSucces
   const watchedTemplateId = useWatch({ control: form.control, name: 'templateId' }) ?? '';
   const watchedCategoryName = useWatch({ control: form.control, name: 'categoryName' }) ?? '';
   const watchedSenderIds = useWatch({ control: form.control, name: 'senderAccountIds' }) ?? [];
+  const isPausedCampaign =
+    campaign?.status === 'paused' && campaign.stopReason === 'manually stopped';
 
   const loadOptions = useCallback(
     async (ch: 'email' | 'whatsapp') => {
@@ -276,10 +278,13 @@ export function CampaignEditRerunDialog({ open, campaign, onOpenChange, onSucces
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[95vh] w-[95vw] sm:w-[90vw] md:max-w-4xl lg:max-w-6xl overflow-y-auto p-6 sm:p-8">
         <DialogHeader className="mb-4">
-          <DialogTitle className="text-xl font-bold text-zinc-900">Edit Campaign Segment</DialogTitle>
+          <DialogTitle className="text-xl font-bold text-zinc-900">
+            {isPausedCampaign ? 'Edit Paused Campaign' : 'Edit Campaign'}
+          </DialogTitle>
           <DialogDescription className="text-zinc-500">
-            Modify the audience, template, and settings below. The existing campaign segment will
-            be updated.
+            {isPausedCampaign
+              ? 'Update the paused campaign settings, then save it paused or launch it again.'
+              : 'Modify the audience, template, and campaign settings below.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -634,7 +639,7 @@ export function CampaignEditRerunDialog({ open, campaign, onOpenChange, onSucces
             >
               Cancel
             </Button>
-            {campaign?.status === 'draft' ? (
+            {campaign?.status === 'draft' || isPausedCampaign ? (
               <>
                 <Button
                   type="button"
@@ -643,7 +648,11 @@ export function CampaignEditRerunDialog({ open, campaign, onOpenChange, onSucces
                   disabled={isSubmitting || isLaunching || isLoading}
                   className="border-zinc-250 text-zinc-700 hover:bg-zinc-50 font-medium"
                 >
-                  {isSubmitting ? 'Saving...' : 'Save Draft'}
+                  {isSubmitting
+                    ? 'Saving...'
+                    : isPausedCampaign
+                      ? 'Save Paused'
+                      : 'Save Draft'}
                 </Button>
                 <Button
                   type="button"
@@ -651,7 +660,11 @@ export function CampaignEditRerunDialog({ open, campaign, onOpenChange, onSucces
                   onClick={() => void handleSaveAndOrLaunch(true)}
                   disabled={isSubmitting || isLaunching || isLoading}
                 >
-                  {isLaunching ? 'Launching...' : 'Save & Launch'}
+                  {isLaunching
+                    ? 'Launching...'
+                    : isPausedCampaign
+                      ? 'Save & Resume'
+                      : 'Save & Launch'}
                 </Button>
               </>
             ) : (

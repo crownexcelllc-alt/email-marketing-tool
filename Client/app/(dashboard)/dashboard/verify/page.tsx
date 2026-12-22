@@ -31,6 +31,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { HttpClientError } from '@/lib/api/errors';
+import { canEditFeature } from '@/lib/constants/permissions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import {
   clearVerificationHistory,
   getVerificationHistory,
@@ -126,6 +128,9 @@ function timeAgo(iso: string): string {
 }
 
 export default function VerifyPage() {
+  const currentUser = useAuthStore((state) => state.user);
+  const canEditVerifier = canEditFeature(currentUser, 'email_verifier');
+  const canEditContacts = canEditFeature(currentUser, 'contacts');
   const [raw, setRaw] = useState('');
   const [single, setSingle] = useState('');
   const [results, setResults] = useState<EmailVerificationResult[]>([]);
@@ -328,7 +333,7 @@ export default function VerifyPage() {
               protect your sender reputation from landing in spam.
             </p>
           </div>
-          <Button
+          {canEditVerifier && canEditContacts ? <Button
             size="sm"
             className="shrink-0"
             onClick={handleVerifyContacts}
@@ -340,7 +345,7 @@ export default function VerifyPage() {
               <Database className="mr-2 h-4 w-4" />
             )}
             Auto-Clean Fake Emails
-          </Button>
+          </Button> : null}
         </CardContent>
       </Card>
 
@@ -356,7 +361,7 @@ export default function VerifyPage() {
       )}
 
       {/* Single + Bulk */}
-      <div className="grid gap-5 lg:grid-cols-2">
+      {canEditVerifier ? <div className="grid gap-5 lg:grid-cols-2">
         <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -465,7 +470,7 @@ export default function VerifyPage() {
             )}
           </CardContent>
         </Card>
-      </div>
+      </div> : null}
 
       {/* Results */}
       {results.length > 0 && (
@@ -558,7 +563,7 @@ export default function VerifyPage() {
               <Clock className="h-4 w-4 text-zinc-400" />
               Recent Checks
             </CardTitle>
-            <Button
+            {canEditVerifier ? <Button
               variant="outline"
               size="sm"
               className="h-8 border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
@@ -571,7 +576,7 @@ export default function VerifyPage() {
                 <Trash2 className="mr-1.5 h-3.5 w-3.5" />
               )}
               Clear
-            </Button>
+            </Button> : null}
           </CardHeader>
           <CardContent>
             <Table>

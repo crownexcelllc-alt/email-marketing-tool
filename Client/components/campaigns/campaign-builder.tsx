@@ -1,7 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, Loader2, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Pause, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -21,6 +21,7 @@ import {
   deleteCampaign,
   getCampaignContacts,
   getCampaigns,
+  pauseCampaign,
   resumeCampaign,
   startCampaign,
   updateCampaign,
@@ -32,6 +33,7 @@ import { getSegments } from '@/lib/api/segments';
 import { getSenderAccounts } from '@/lib/api/sender-accounts';
 import { getTemplates } from '@/lib/api/templates';
 import { HttpClientError } from '@/lib/api/errors';
+import { canEditFeature } from '@/lib/constants/permissions';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import type { Campaign, CampaignBuilderValues } from '@/lib/types/campaign';
 import type { Contact, ContactsPagination } from '@/lib/types/contact';
@@ -57,7 +59,7 @@ const CAMPAIGN_STEPS: CampaignStep[] = [
 const STEP_FIELDS: string[][] = [
   ['name'],
   ['channel'],
-  ['targetMode', 'segmentId', 'contactIds', 'categoryName', 'cityName', 'countryName'],
+  ['targetMode', 'segmentId', 'contactIds', 'categoryName', 'cityName', 'countryName', 'createdById'],
   ['senderAccountIds'],
   ['templateId'],
   ['scheduleMode', 'timezone', 'startAt'],
@@ -168,6 +170,7 @@ function buildRerunDefaults(campaign: Campaign): CampaignBuilderFormValues {
     categoryName: '',
     cityName: '',
     countryName: '',
+    createdById: '',
     contactIds: campaign.segmentId ? [] : campaign.contactIds,
     senderAccountIds: campaign.senderAccountIds,
     templateId: '',
@@ -202,6 +205,7 @@ function buildResumeDraftDefaults(campaign: Campaign): CampaignBuilderFormValues
     categoryName: '',
     cityName: '',
     countryName: '',
+    createdById: '',
     contactIds: campaign.segmentId ? [] : campaign.contactIds,
     senderAccountIds: campaign.senderAccountIds,
     templateId: campaign.templateId ?? '',
@@ -229,6 +233,7 @@ const DEFAULT_CAMPAIGN_VALUES: CampaignBuilderFormValues = {
   categoryName: '',
   cityName: '',
   countryName: '',
+  createdById: '',
   contactIds: [],
   senderAccountIds: [],
   templateId: '',
@@ -269,10 +274,25 @@ export function CampaignBuilder() {
   if (!user?.id || !user.workspaceId) return null;
 
   const draftKey = `campaign_builder_draft:${user.workspaceId}:${user.id}`;
-  return <WorkspaceCampaignBuilder key={draftKey} draftKey={draftKey} />;
+  return (
+    <WorkspaceCampaignBuilder
+      key={draftKey}
+      draftKey={draftKey}
+      canEditCampaigns={canEditFeature(user, 'campaigns')}
+      canEditContacts={canEditFeature(user, 'contacts')}
+    />
+  );
 }
 
-function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
+function WorkspaceCampaignBuilder({
+  draftKey,
+  canEditCampaigns,
+  canEditContacts,
+}: {
+  draftKey: string;
+  canEditCampaigns: boolean;
+  canEditContacts: boolean;
+}) {
   const router = useRouter();
   const [view, setView] = useState<'list' | 'builder'>('list');
   const [currentStep, setCurrentStep] = useState(0);
@@ -285,6 +305,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   const [isAudienceSaving, setIsAudienceSaving] = useState(false);
   const [lastLaunchedCampaignId, setLastLaunchedCampaignId] = useState<string | null>(null);
   const [deletingCampaignId, setDeletingCampaignId] = useState<string | null>(null);
+  const [pausingCampaignId, setPausingCampaignId] = useState<string | null>(null);
   const [resumingCampaignId, setResumingCampaignId] = useState<string | null>(null);
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
 
@@ -380,6 +401,11 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
     name: 'countryName',
   }) ?? '';
 
+  const watchedCreatedById = useWatch({
+    control: form.control,
+    name: 'createdById',
+  }) ?? '';
+
   const formValues = form.watch();
 
   // Mount effect: Check for existing draft in localStorage
@@ -437,6 +463,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
 
   /** "Continue Editing" on the local unsaved-draft row. */
   const handleResumeDraft = () => {
+    if (!canEditCampaigns) return;
     if (!pendingDraft) return;
     form.reset({ ...pendingDraft.values, timezone: getBrowserTimezone() });
     setCurrentStep(pendingDraft.currentStep);
@@ -449,6 +476,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
 
   /** Top-right "+ Start New Campaign" button on the campaigns list. */
   const handleStartNewCampaign = () => {
+    if (!canEditCampaigns) return;
     form.reset({ ...DEFAULT_CAMPAIGN_VALUES, timezone: getBrowserTimezone() });
     setActiveCampaignId(null);
     setLastLaunchedCampaignId(null);
@@ -457,8 +485,15 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  /** "Continue Editing" on a draft row — resumes the same campaign in place. */
-  const handleContinueDraft = (campaign: Campaign) => {
+  /** Opens a draft or manually paused campaign in the builder for in-place edits. */
+  const handleEditCampaign = (campaign: Campaign) => {
+    if (!canEditCampaigns) return;
+    if (
+      campaign.status !== 'draft' &&
+      !(campaign.status === 'paused' && campaign.stopReason === 'manually stopped')
+    ) {
+      return;
+    }
     form.reset({ ...buildResumeDraftDefaults(campaign), timezone: getBrowserTimezone() });
     setActiveCampaignId(campaign.id);
     setLastLaunchedCampaignId(null);
@@ -624,6 +659,10 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
           ? contacts.find((c) => hasEmail(c) && matches(c.customFields?.country, watchedCountryName)) ??
               null
           : null;
+      case 'creator':
+        return watchedCreatedById
+          ? contacts.find((c) => hasEmail(c) && c.createdBy?.id === watchedCreatedById) ?? null
+          : null;
       default:
         return null;
     }
@@ -634,6 +673,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
     watchedCategoryName,
     watchedCityName,
     watchedCountryName,
+    watchedCreatedById,
   ]);
 
   /**
@@ -665,6 +705,78 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
       .sort((a, b) => b.count - a.count || a.country.localeCompare(b.country));
   }, [contacts]);
 
+  const creatorOptions = useMemo(() => {
+    const counts = new Map<string, { id: string; fullName: string; email: string; count: number }>();
+    for (const contact of contacts) {
+      const creator = contact.createdBy;
+      if (!creator?.id) continue;
+
+      const current = counts.get(creator.id);
+      counts.set(creator.id, {
+        id: creator.id,
+        fullName: creator.fullName,
+        email: creator.email,
+        count: (current?.count ?? 0) + 1,
+      });
+    }
+
+    return Array.from(counts.values())
+      .map((creator) => ({
+        ...creator,
+        label: creator.fullName.trim() || creator.email || creator.id,
+      }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  }, [contacts]);
+
+  const categoryCreators = useMemo(() => {
+    const creatorsByCategory = new Map<
+      string,
+      Map<string, { id: string; label: string; count: number }>
+    >();
+
+    for (const contact of contacts) {
+      const category = contact.category?.trim() || contact.labels?.[0]?.trim();
+      const creator = contact.createdBy;
+      if (!category || !creator?.id) continue;
+
+      let creators = creatorsByCategory.get(category);
+      if (!creators) {
+        creators = new Map();
+        creatorsByCategory.set(category, creators);
+      }
+
+      const label = creator.fullName.trim() || creator.email || creator.id;
+      const current = creators.get(creator.id);
+      creators.set(creator.id, {
+        id: creator.id,
+        label,
+        count: (current?.count ?? 0) + 1,
+      });
+    }
+
+    return new Map(
+      Array.from(creatorsByCategory, ([category, creators]) => {
+        const sortedCreators = Array.from(creators.values()).sort(
+          (a, b) => b.count - a.count || a.label.localeCompare(b.label),
+        );
+        const primaryCreator = sortedCreators[0];
+        const otherCount = Math.max(0, sortedCreators.length - 1);
+
+        return [
+          category,
+          {
+            label: primaryCreator
+              ? primaryCreator.label + (otherCount > 0 ? ' + ' + otherCount + ' others' : '')
+              : '—',
+            title: sortedCreators
+              .map((creator) => creator.label + ' (' + creator.count + ')')
+              .join(', '),
+          },
+        ];
+      }),
+    );
+  }, [contacts]);
+
   const selectedSenderAccounts = useMemo(() => {
     const selectedIds = new Set(watchedSenderAccountIds);
     return senderAccounts.filter((sender) => selectedIds.has(sender.id));
@@ -692,6 +804,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   };
 
   const handleLaunch = form.handleSubmit(async (values) => {
+    if (!canEditCampaigns) return;
     setIsLaunching(true);
     setIsReadyToSave(false);
 
@@ -728,12 +841,28 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
         }
       }
 
+      if (values.targetMode === 'creator' && values.createdById) {
+        const creatorContacts = await getAllContacts();
+        resolvedContactIds = creatorContacts
+          .filter((contact) => contact.createdBy?.id === values.createdById)
+          .map((contact) => contact.id);
+        if (resolvedContactIds.length === 0) {
+          const creator = creatorOptions.find((item) => item.id === values.createdById);
+          toast.error('No contacts found created by ' + (creator?.label ?? 'that user') + '.');
+          setIsLaunching(false);
+          setIsReadyToSave(true);
+          return;
+        }
+      }
+
+      const campaignValues = { ...values };
+      delete campaignValues.createdById;
       const payload = {
-        ...values,
+        ...campaignValues,
         contactIds: resolvedContactIds,
         // Normalize: backend only understands 'segment' | 'contacts'
         targetMode:
-          values.targetMode === 'category' || values.targetMode === 'city' || values.targetMode === 'country'
+          values.targetMode === 'category' || values.targetMode === 'city' || values.targetMode === 'country' || values.targetMode === 'creator'
             ? 'contacts'
             : values.targetMode,
       } as CampaignBuilderValues;
@@ -763,6 +892,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   });
 
   const handleReuseCampaign = (campaign: Campaign) => {
+    if (!canEditCampaigns) return;
     form.reset({
       ...buildRerunDefaults(campaign),
       categoryName: '',
@@ -777,6 +907,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   };
 
   const handleDeleteCampaign = async (campaign: Campaign) => {
+    if (!canEditCampaigns) return;
     setDeletingCampaignId(campaign.id);
 
     try {
@@ -791,6 +922,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
   };
 
   const handleResumeCampaign = async (campaign: Campaign) => {
+    if (!canEditCampaigns) return;
     setResumingCampaignId(campaign.id);
 
     try {
@@ -810,6 +942,21 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
       toast.error(getErrorMessage(error));
     } finally {
       setResumingCampaignId(null);
+    }
+  };
+
+  const handlePauseCampaign = async (campaign: Campaign) => {
+    if (!canEditCampaigns) return;
+    setPausingCampaignId(campaign.id);
+
+    try {
+      await pauseCampaign(campaign.id);
+      toast.success(`Campaign "${campaign.name}" paused. You can edit it now.`);
+      await loadRecentCampaigns();
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setPausingCampaignId(null);
     }
   };
 
@@ -946,7 +1093,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
         <div className="space-y-4">
           {/* Mode switcher */}
           <div className="inline-flex flex-wrap rounded-md border border-zinc-200 bg-white p-1">
-            {(['contacts', 'category', 'city', 'country'] as const).map((mode) => (
+            {(['contacts', 'category', 'city', 'country', 'creator'] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
@@ -962,6 +1109,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                   if (mode !== 'category') form.setValue('categoryName', '');
                   if (mode !== 'city') form.setValue('cityName', '');
                   if (mode !== 'country') form.setValue('countryName', '');
+                  if (mode !== 'creator') form.setValue('createdById', '');
                 }}
               >
                 {mode === 'contacts'
@@ -970,7 +1118,9 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                     ? 'By Category'
                     : mode === 'city'
                       ? 'By City'
-                      : 'By Country'}
+                      : mode === 'country'
+                        ? 'By Country'
+                        : 'By Creator'}
               </button>
             ))}
           </div>
@@ -1058,6 +1208,12 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                     <div>
                       <p className="text-sm font-medium text-zinc-100">{item.category}</p>
                       <p className="text-xs text-zinc-500">{item.count} contact{item.count !== 1 ? 's' : ''}</p>
+                      <p
+                        className="text-xs text-zinc-400"
+                        title={categoryCreators.get(item.category)?.title || undefined}
+                      >
+                        Created by: {categoryCreators.get(item.category)?.label ?? '—'}
+                      </p>
                     </div>
                     <input
                       type="radio"
@@ -1100,6 +1256,38 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                 ))
               )}
               <FieldError message={form.formState.errors.cityName?.message} />
+            </div>
+          ) : watchedTargetMode === 'creator' ? (
+            /* By Creator mode */
+            <div className="space-y-2">
+              <p className="text-xs text-zinc-400">
+                All contacts created by the selected team member will be included when the campaign launches.
+              </p>
+              {creatorOptions.length === 0 ? (
+                <p className="text-sm text-zinc-500">No contacts have creator details available.</p>
+              ) : (
+                creatorOptions.map((item) => (
+                  <label
+                    key={item.id}
+                    className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-zinc-100">{item.label}</p>
+                      <p className="text-xs text-zinc-500">
+                        {item.email && item.fullName ? item.email + ' · ' : ''}
+                        {item.count} contact{item.count !== 1 ? 's' : ''}
+                      </p>
+                    </div>
+                    <input
+                      type="radio"
+                      className="h-4 w-4"
+                      checked={watchedCreatedById === item.id}
+                      onChange={() => form.setValue('createdById', item.id, { shouldDirty: true })}
+                    />
+                  </label>
+                ))
+              )}
+              <FieldError message={form.formState.errors.createdById?.message} />
             </div>
           ) : (
             /* By Country mode */
@@ -1364,7 +1552,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                       reset, up to 100/day. Maximum 50/hour with 50–80 second spacing.
                     </span>
                     <span className="mt-1 block text-xs text-emerald-300">
-                      Lower sender and workspace limits still apply.
+                      Lower sender and business limits still apply.
                     </span>
                   </button>
                 </div>
@@ -1518,6 +1706,8 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                 ? `City: ${values.cityName || 'None selected'}`
                 : values.targetMode === 'country'
                 ? `Country: ${values.countryName || 'None selected'}`
+                : values.targetMode === 'creator'
+                ? 'Created by: ' + (creatorOptions.find((item) => item.id === values.createdById)?.label || 'None selected')
                 : `${selectedContacts.length} contacts selected`}
             </p>
             <p>
@@ -1588,10 +1778,12 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                 Every draft, scheduled, and sent campaign in one place.
               </p>
             </div>
-            <Button type="button" onClick={handleStartNewCampaign}>
-              <Plus className="mr-1.5 h-4 w-4" />
-              Start New Campaign
-            </Button>
+            {canEditCampaigns ? (
+              <Button type="button" onClick={handleStartNewCampaign}>
+                <Plus className="mr-1.5 h-4 w-4" />
+                Start New Campaign
+              </Button>
+            ) : null}
           </div>
 
           <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
@@ -1599,7 +1791,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
               <div>
                 <CardTitle className="text-base">All Campaigns</CardTitle>
                 <p className="mt-1 text-sm text-zinc-400">
-                  View delivery details, continue a draft, or reuse a sent campaign.
+                  View campaign status and delivery details.
                 </p>
               </div>
               <Button
@@ -1613,7 +1805,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
               </Button>
             </CardHeader>
             <CardContent className="space-y-3">
-              {pendingDraft && (
+              {pendingDraft && canEditCampaigns && (
                 <div className="flex flex-col gap-3 rounded-lg border border-dashed border-amber-500/50 bg-amber-500/5 p-4 text-zinc-100 lg:flex-row lg:items-center lg:justify-between">
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -1709,7 +1901,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                             Copy {campaign.copyNumber}
                           </Badge>
                         )}
-                        {campaign.status === 'paused' && (() => {
+                        {canEditCampaigns && campaign.status === 'paused' && (() => {
                           const isLimitPaused =
                             Boolean(campaign.limitFailedAt) ||
                             campaign.stopReason === 'daily sending limit reached' ||
@@ -1738,19 +1930,65 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                             </Button>
                           );
                         })()}
-                        {campaign.status === 'draft' ? (
+                        {canEditCampaigns &&
+                        (campaign.status === 'running' || campaign.status === 'scheduled') ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="border-amber-700/60 text-amber-300 hover:bg-amber-500/10"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handlePauseCampaign(campaign);
+                            }}
+                            disabled={pausingCampaignId === campaign.id}
+                            title="Pause this campaign to enable editing"
+                          >
+                            <Pause aria-hidden="true" className="mr-1.5 size-3.5" />
+                            {pausingCampaignId === campaign.id ? 'Pausing...' : 'Pause'}
+                          </Button>
+                        ) : null}
+                        {canEditCampaigns && campaign.status === 'draft' ? (
                           <Button
                             type="button"
                             variant="outline"
                             className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
                             onClick={(event) => {
                               event.stopPropagation();
-                              handleContinueDraft(campaign);
+                              handleEditCampaign(campaign);
                             }}
                           >
                             Continue Editing
                           </Button>
-                        ) : (
+                        ) : canEditCampaigns && campaign.status === 'paused' && campaign.stopReason === 'manually stopped' ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleEditCampaign(campaign);
+                            }}
+                            title="Edit this campaign while it is paused"
+                          >
+                            <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                            Edit
+                          </Button>
+                        ) : canEditCampaigns && (campaign.status === 'running' || campaign.status === 'scheduled' || campaign.status === 'paused') ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="cursor-not-allowed border-zinc-700 text-zinc-500 opacity-50"
+                            disabled
+                            title={
+                              campaign.status === 'paused'
+                                ? 'This campaign will resume automatically. Pause it manually before editing.'
+                                : 'Pause this campaign before editing.'
+                            }
+                          >
+                            <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                            Edit
+                          </Button>
+                        ) : canEditCampaigns ? (
                           <Button
                             type="button"
                             variant="outline"
@@ -1762,8 +2000,8 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                           >
                             Reuse
                           </Button>
-                        )}
-                        <Button
+                        ) : null}
+                        {canEditCampaigns ? <Button
                           type="button"
                           variant="destructive"
                           size="icon"
@@ -1789,7 +2027,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
                           ) : (
                             <Trash2 aria-hidden="true" className="size-4" />
                           )}
-                        </Button>
+                        </Button> : null}
                       </div>
                     </div>
                   ))
@@ -1892,7 +2130,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
         />
       )}
 
-      <ContactFormDialog
+      {canEditContacts ? <ContactFormDialog
         open={Boolean(editingAudienceContact)}
         onOpenChange={(open) => {
           if (!open) {
@@ -1902,7 +2140,7 @@ function WorkspaceCampaignBuilder({ draftKey }: { draftKey: string }) {
         contact={editingAudienceContact}
         onSubmit={handleSaveAudienceContact}
         isSubmitting={isAudienceSaving}
-      />
+      /> : null}
 
     </section>
   );

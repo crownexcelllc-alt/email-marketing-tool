@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
+const loginIdentifierSchema = z.string().refine(
+  (value) =>
+    z.string().email().safeParse(value).success ||
+    (process.env.NEXT_PUBLIC_LOCAL_TEST_LOGIN === 'true' && value === 'mdfahadzulfiqar'),
+  'Please provide a valid email.',
+);
+
 export const loginSchema = z.object({
-  email: z.string().email('Please provide a valid email.'),
+  email: loginIdentifierSchema,
   password: z.string().min(8, 'Password must be at least 8 characters.'),
 });
 

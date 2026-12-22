@@ -43,6 +43,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { canEditFeature } from "@/lib/constants/permissions";
+import { useAuthStore } from "@/lib/stores/auth-store";
 
 interface TemplateImageManagerPanelProps {
   showSelectAction?: boolean;
@@ -126,6 +128,8 @@ export function TemplateImageManagerPanel({
   showSelectAction = false,
   onSelectImage,
 }: TemplateImageManagerPanelProps) {
+  const user = useAuthStore((state) => state.user);
+  const canEditTemplates = canEditFeature(user, "templates");
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -403,7 +407,7 @@ export function TemplateImageManagerPanel({
           />
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        {canEditTemplates ? <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button
             type="button"
             onClick={handleUploadClick}
@@ -437,7 +441,7 @@ export function TemplateImageManagerPanel({
             className="hidden"
             onChange={(event) => void handleUploadChange(event)}
           />
-        </div>
+        </div> : null}
       </div>
 
       <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
@@ -485,13 +489,17 @@ export function TemplateImageManagerPanel({
                       ? "border-emerald-400 bg-emerald-50"
                       : "border-zinc-200 bg-zinc-50"
                   }`}
-                  onDragOver={(event) => handleFolderDragOver(event, folder.id)}
+                  onDragOver={(event) => {
+                    if (canEditTemplates) handleFolderDragOver(event, folder.id);
+                  }}
                   onDragLeave={() =>
                     setDragOverFolderId((activeFolderId) =>
                       activeFolderId === folder.id ? null : activeFolderId,
                     )
                   }
-                  onDrop={(event) => handleFolderDrop(event, folder.id)}
+                  onDrop={(event) => {
+                    if (canEditTemplates) handleFolderDrop(event, folder.id);
+                  }}
                 >
                   <button
                     type="button"
@@ -508,7 +516,7 @@ export function TemplateImageManagerPanel({
                       {folder.name}
                     </p>
                   </button>
-                  <Button
+                  {canEditTemplates ? <Button
                     type="button"
                     variant="ghost"
                     size="sm"
@@ -522,7 +530,7 @@ export function TemplateImageManagerPanel({
                       <Trash2 className="h-4 w-4" />
                     )}
                     Delete Folder
-                  </Button>
+                  </Button> : null}
                 </div>
               ))}
 
@@ -532,8 +540,10 @@ export function TemplateImageManagerPanel({
                   className={`rounded-lg border border-zinc-200 bg-white p-2 ${
                     draggingFileId === file.id ? "opacity-60" : ""
                   }`}
-                  draggable={isMovingFileId !== file.id}
-                  onDragStart={(event) => handleFileDragStart(event, file)}
+                  draggable={canEditTemplates && isMovingFileId !== file.id}
+                  onDragStart={(event) => {
+                    if (canEditTemplates) handleFileDragStart(event, file);
+                  }}
                   onDragEnd={() => {
                     setDraggingFileId(null);
                     setDragOverFolderId(null);
@@ -553,9 +563,9 @@ export function TemplateImageManagerPanel({
                   >
                     {file.originalName}
                   </p>
-                  {!showSelectAction ? (
+                  {!showSelectAction || !canEditTemplates ? (
                     <div className="mt-2 grid grid-cols-2 gap-1">
-                      <Button
+                      {canEditTemplates ? <Button
                         type="button"
                         variant="outline"
                         size="sm"
@@ -565,7 +575,7 @@ export function TemplateImageManagerPanel({
                       >
                         <Copy className="h-3.5 w-3.5" />
                         Copy
-                      </Button>
+                      </Button> : null}
                       <Button
                         type="button"
                         variant="ghost"
@@ -585,7 +595,7 @@ export function TemplateImageManagerPanel({
                       </Button>
                     </div>
                   ) : null}
-                  {showSelectAction ? (
+                  {showSelectAction && canEditTemplates ? (
                     <div className="mt-1 flex items-center gap-1">
                       <Button
                         type="button"

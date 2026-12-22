@@ -41,6 +41,11 @@ export interface DashboardTrendPoint {
 }
 
 export interface DashboardOverview {
+  availability: {
+    contacts: boolean;
+    campaigns: boolean;
+    history: boolean;
+  };
   totals: DashboardTotals;
   metrics: DashboardMetrics;
   quickStats: DashboardQuickStat[];

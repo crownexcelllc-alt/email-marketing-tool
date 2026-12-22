@@ -29,6 +29,8 @@ import {
 } from './constants/warmup.enums';
 import { UpdateWarmupDto } from './dto/update-warmup.dto';
 import { WarmupEvent } from './schemas/warmup-event.schema';
+import { WorkspacesService } from '../workspaces/workspaces.service';
+import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 
 interface WarmupSendPayload {
   senderAccountId: string;
@@ -109,6 +111,7 @@ export class WarmupService {
     @InjectQueue(WARMUP_QUEUE_NAME)
     private readonly warmupQueue: Queue,
     private readonly secretsService: SenderAccountSecretsService,
+    private readonly workspacesService: WorkspacesService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -124,8 +127,13 @@ export class WarmupService {
     canRunFullLoop: boolean;
   }> {
     const workspaceId = this.resolveWorkspaceId(authUser);
+    const senderFilter: Record<string, unknown> = {
+      workspaceId,
+      channelType: SenderChannelType.EMAIL,
+    };
+    await this.applyWarmupVisibility(senderFilter, workspaceId, authUser);
     const senders = await this.senderAccountModel
-      .find({ workspaceId, channelType: SenderChannelType.EMAIL })
+      .find(senderFilter)
       .sort({ createdAt: -1 })
       .exec();
 
@@ -152,9 +160,13 @@ export class WarmupService {
   async listEvents(authUser: AuthUser, limit = 50): Promise<WarmupActivityItem[]> {
     const workspaceId = this.resolveWorkspaceId(authUser);
     const capped = Math.min(Math.max(Math.trunc(limit) || 50, 1), 200);
+    const senderFilter: Record<string, unknown> = { workspaceId };
+    await this.applyWarmupVisibility(senderFilter, workspaceId, authUser);
+    const visibleSenderIds = await this.senderAccountModel.find(senderFilter).distinct('_id').exec();
+    if (visibleSenderIds.length === 0) return [];
 
     const events = await this.warmupEventModel
-      .find({ workspaceId })
+      .find({ workspaceId, senderAccountId: { $in: visibleSenderIds } })
       .sort({ createdAt: -1 })
       .limit(capped)
       .lean()
@@ -204,12 +216,14 @@ export class WarmupService {
     limit = 50,
   ): Promise<WarmupMailbox> {
     const workspaceId = this.resolveWorkspaceId(authUser);
-    const sender = await this.senderAccountModel
-      .findOne({
+    const senderFilter: Record<string, unknown> = {
         _id: this.toObjectId(senderAccountId),
         workspaceId,
         channelType: SenderChannelType.EMAIL,
-      })
+      };
+    await this.applyWarmupVisibility(senderFilter, workspaceId, authUser);
+    const sender = await this.senderAccountModel
+      .findOne(senderFilter)
       .select('name email.email')
       .lean()
       .exec();
@@ -282,12 +296,14 @@ export class WarmupService {
     authUser: AuthUser,
   ): Promise<ReturnType<WarmupService['toWarmupSenderView']>> {
     const workspaceId = this.resolveWorkspaceId(authUser);
-    const account = await this.senderAccountModel
-      .findOne({
+    const accountFilter: Record<string, unknown> = {
         _id: this.toObjectId(senderAccountId),
         workspaceId,
         channelType: SenderChannelType.EMAIL,
-      })
+      };
+    await this.applyWarmupVisibility(accountFilter, workspaceId, authUser);
+    const account = await this.senderAccountModel
+      .findOne(accountFilter)
       .select('+secrets.imapPassEncrypted')
       .exec();
 
@@ -356,12 +372,14 @@ export class WarmupService {
     authUser: AuthUser,
   ): Promise<{ result: 'passed'; folders: string[]; spamFolder: string | null }> {
     const workspaceId = this.resolveWorkspaceId(authUser);
+    const accountFilter: Record<string, unknown> = {
+      _id: this.toObjectId(senderAccountId),
+      workspaceId,
+      channelType: SenderChannelType.EMAIL,
+    };
+    await this.applyWarmupVisibility(accountFilter, workspaceId, authUser);
     const account = await this.senderAccountModel
-      .findOne({
-        _id: this.toObjectId(senderAccountId),
-        workspaceId,
-        channelType: SenderChannelType.EMAIL,
-      })
+      .findOne(accountFilter)
       .select('+secrets.imapPassEncrypted')
       .exec();
 
@@ -391,6 +409,10 @@ export class WarmupService {
   /** Manually kick off one warmup cycle for the caller's workspace. */
   async runNow(authUser: AuthUser): Promise<{ sendJobs: number; scanJobs: number }> {
     const workspaceId = this.resolveWorkspaceId(authUser);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId.toString(), authUser);
+    if (access.dataAccess.warmup === 'own') {
+      throw new AppException(HttpStatus.FORBIDDEN, 'WARMUP_SCOPE_REQUIRES_ALL_RECORDS', 'Running the full warm-up cycle requires All records access.');
+    }
     return this.planWorkspace(workspaceId);
   }
 
@@ -917,6 +939,15 @@ export class WarmupService {
       );
     }
     return new Types.ObjectId(workspaceId);
+  }
+
+  private async applyWarmupVisibility(
+    filter: Record<string, unknown>,
+    workspaceId: Types.ObjectId,
+    authUser: AuthUser,
+  ): Promise<void> {
+    const access = await this.workspacesService.getUserDataAccess(workspaceId.toString(), authUser);
+    appendOwnerScope(filter, access.dataAccess.warmup, authUser.sub);
   }
 
   private toObjectId(id: string): Types.ObjectId {

@@ -7,7 +7,6 @@ import { SendingLimitsSettingsForm } from '@/components/settings/sending-limits-
 import { SettingsLoadingSkeleton } from '@/components/settings/settings-loading-skeleton';
 import { SettingsTabs, type SettingsTabKey } from '@/components/settings/settings-tabs';
 import { SmtpSettingsForm } from '@/components/settings/smtp-settings-form';
-import { TeamSettings } from '@/components/settings/team-settings';
 import { TrackingSettingsForm } from '@/components/settings/tracking-settings-form';
 import { WhatsAppSettingsForm } from '@/components/settings/whatsapp-settings-form';
 import { Button } from '@/components/ui/button';
@@ -21,6 +20,7 @@ import {
   updateWorkspaceSettingsSection,
 } from '@/lib/api/settings';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { canEditFeature } from '@/lib/constants/permissions';
 import type { SettingsSectionKey, WorkspaceSettings } from '@/lib/types/settings';
 import type {
   ProfileSettingsFormValues,
@@ -35,21 +35,17 @@ const TAB_META: Record<SettingsTabKey, { title: string; description: string }> =
     title: 'Profile',
     description: 'Manage profile identity and default timezone preferences.',
   },
-  team: {
-    title: 'Team & Workspace',
-    description: 'Name your workspace, add teammates, and choose what each of them can access.',
-  },
   smtp: {
     title: 'SMTP Settings',
     description: 'Configure default sender identity and email behavior settings.',
   },
   whatsapp: {
     title: 'WhatsApp Config',
-    description: 'Set workspace-level WhatsApp account defaults and verification details.',
+    description: 'Set business-level WhatsApp account defaults and verification details.',
   },
   sendingLimits: {
     title: 'Sending Limits',
-    description: 'Control sending pace and workspace throughput limits.',
+    description: 'Control sending pace and business throughput limits.',
   },
   tracking: {
     title: 'Tracking Settings',
@@ -90,6 +86,7 @@ export function SettingsDashboard() {
   const [savingSection, setSavingSection] = useState<SettingsSectionKey | null>(null);
   const [isLimitInfoOpen, setIsLimitInfoOpen] = useState(false);
   const authUser = useAuthStore((state) => state.user);
+  const canEditSettings = canEditFeature(authUser, 'settings');
 
   const loadSettings = useCallback(async () => {
     setIsLoading(true);
@@ -150,10 +147,6 @@ export function SettingsDashboard() {
       );
     }
 
-    if (activeTab === 'team') {
-      return <TeamSettings />;
-    }
-
     if (activeTab === 'smtp') {
       return (
         <SmtpSettingsForm
@@ -196,7 +189,7 @@ export function SettingsDashboard() {
                   maxDelaySeconds,
                 };
 
-            const updatedLimits: any = {
+            const updatedLimits: WorkspaceSettings['sendingLimits'] = {
               ...existingLimits,
               respectSenderLimits,
               [channel]: channelPayload,
@@ -229,7 +222,7 @@ export function SettingsDashboard() {
         <div>
           <h2 className="text-xl font-semibold text-zinc-100">Settings</h2>
           <p className="text-sm text-zinc-400">
-            Configure workspace profile, delivery channels, and default behavior.
+            Configure your profile, delivery channels, and business defaults.
           </p>
         </div>
         <Button
@@ -244,6 +237,12 @@ export function SettingsDashboard() {
       </div>
 
       <SettingsTabs activeTab={activeTab} onChange={setActiveTab} />
+
+      {!canEditSettings ? (
+        <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          You can view these settings. Ask a business administrator for edit access to change them.
+        </div>
+      ) : null}
 
       <Card className="border-zinc-800 bg-zinc-900/60 text-zinc-100">
         <CardHeader className="flex flex-row items-start justify-between gap-4">
@@ -264,7 +263,14 @@ export function SettingsDashboard() {
             </Button>
           )}
         </CardHeader>
-        <CardContent>{tabContent}</CardContent>
+        <CardContent>
+          <fieldset
+            disabled={!canEditSettings || Boolean(savingSection)}
+            className="min-w-0 space-y-4 border-0 p-0 disabled:opacity-75"
+          >
+            {tabContent}
+          </fieldset>
+        </CardContent>
       </Card>
       <SendingLimitInfoDialog open={isLimitInfoOpen} onOpenChange={setIsLimitInfoOpen} />
     </section>

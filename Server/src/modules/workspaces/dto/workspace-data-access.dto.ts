@@ -21,4 +21,28 @@ export class WorkspaceDataAccessDto implements Partial<WorkspaceDataAccess> {
   @IsOptional()
   @IsEnum(WORKSPACE_DATA_SCOPE_VALUES)
   templates?: WorkspaceDataScope;
+
+  @IsOptional()
+  @IsEnum(WORKSPACE_DATA_SCOPE_VALUES)
+  warmup?: WorkspaceDataScope;
+
+  @IsOptional()
+  @IsEnum(WORKSPACE_DATA_SCOPE_VALUES)
+  inbox?: WorkspaceDataScope;
+
+  @IsOptional()
+  @IsEnum(WORKSPACE_DATA_SCOPE_VALUES)
+  segments?: WorkspaceDataScope;
+
+  @IsOptional()
+  @IsEnum(WORKSPACE_DATA_SCOPE_VALUES)
+  analytics?: WorkspaceDataScope;
+
+  @IsOptional()
+  @IsEnum(WORKSPACE_DATA_SCOPE_VALUES)
+  emailVerifier?: WorkspaceDataScope;
+
+  @IsOptional()
+  @IsEnum(WORKSPACE_DATA_SCOPE_VALUES)
+  history?: WorkspaceDataScope;
 }

@@ -22,7 +22,7 @@ import { TeamMemberResponse, TeamResponse, TeamService } from './team.service';
 
 @Controller('team')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
-@RequirePermission(Permission.SETTINGS)
+@RequirePermission(Permission.TEAM)
 export class TeamController {
   constructor(private readonly teamService: TeamService) {}
 
@@ -32,6 +32,7 @@ export class TeamController {
   }
 
   @Patch('workspace')
+  @RequirePermission(Permission.TEAM, 'edit')
   renameWorkspace(
     @CurrentUser() actor: AuthUser,
     @Body() dto: RenameWorkspaceDto,
@@ -40,6 +41,7 @@ export class TeamController {
   }
 
   @Post('members')
+  @RequirePermission(Permission.TEAM, 'edit')
   @HttpCode(HttpStatus.CREATED)
   addMember(
     @CurrentUser() actor: AuthUser,
@@ -49,6 +51,7 @@ export class TeamController {
   }
 
   @Patch('members/:id')
+  @RequirePermission(Permission.TEAM, 'edit')
   updateMember(
     @CurrentUser() actor: AuthUser,
     @Param('id', ParseObjectIdPipe) id: string,
@@ -58,6 +61,7 @@ export class TeamController {
   }
 
   @Delete('members/:id')
+  @RequirePermission(Permission.TEAM, 'edit')
   removeMember(
     @CurrentUser() actor: AuthUser,
     @Param('id', ParseObjectIdPipe) id: string,

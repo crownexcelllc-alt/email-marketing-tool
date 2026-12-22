@@ -25,7 +25,12 @@ import {
   renameWorkspace,
   updateTeamMember,
 } from '@/lib/api/team';
-import { ALL_PERMISSIONS_WILDCARD, PERMISSION_OPTIONS } from '@/lib/constants/permissions';
+import {
+  ALL_PERMISSIONS_WILDCARD,
+  canEditFeature,
+  getFeatureAccessLevel,
+  PERMISSION_OPTIONS,
+} from '@/lib/constants/permissions';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import type {
   AddTeamMemberInput,
@@ -43,13 +48,19 @@ function getErrorMessage(error: unknown): string {
 }
 
 function accessLabel(member: TeamMember): string {
-  if (member.isSuperAdmin || member.permissions.includes(ALL_PERMISSIONS_WILDCARD)) {
+  if (
+    member.isSuperAdmin ||
+    member.permissions.includes(ALL_PERMISSIONS_WILDCARD)
+  ) {
     return 'Full access';
   }
 
-  return member.permissions
-    .map((value) => PERMISSION_OPTIONS.find((option) => option.value === value)?.label ?? value)
-    .join(', ');
+  const visibleFeatures = PERMISSION_OPTIONS.flatMap((option) => {
+    const access = getFeatureAccessLevel(member.permissions, option.value);
+    if (access === 'none') return [];
+    return [`${option.label} · ${access === 'view' ? 'view only' : 'view and edit'}`];
+  });
+  return visibleFeatures.length ? visibleFeatures.join(', ') : 'No feature access';
 }
 
 const ROLE_LABELS: Record<TeamMember['role'], string> = {
@@ -65,7 +76,10 @@ export function TeamSettings() {
   const [isLoading, setIsLoading] = useState(true);
   const [workspaceName, setWorkspaceName] = useState('');
   const [isRenaming, setIsRenaming] = useState(false);
-  const [dialogState, setDialogState] = useState<{ open: boolean; member: TeamMember | null }>({
+  const [dialogState, setDialogState] = useState<{
+    open: boolean;
+    member: TeamMember | null;
+  }>({
     open: false,
     member: null,
   });
@@ -104,12 +118,15 @@ export function TeamSettings() {
   }
 
   const me = team.members.find((member) => member.id === currentUser?.id);
-  const canAssignAdmin = Boolean(currentUser?.isSuperAdmin) || me?.role === 'owner';
+  const canEditTeam = canEditFeature(currentUser, 'team');
+  const canManageTeam = team.canManage && canEditTeam;
+  const canAssignAdmin =
+    Boolean(currentUser?.isSuperAdmin) || me?.role === 'owner';
 
   const canManageMember = (member: TeamMember) =>
-    team.canManage &&
+    canManageTeam &&
     member.id !== currentUser?.id &&
-    member.role !== 'owner' &&
+    (member.role !== 'owner' || Boolean(currentUser?.isSuperAdmin)) &&
     !(member.isSuperAdmin && !currentUser?.isSuperAdmin) &&
     !(member.role === 'admin' && !canAssignAdmin);
 
@@ -118,7 +135,8 @@ export function TeamSettings() {
     setDialogState({ open: true, member });
   };
 
-  const closeDialog = () => setDialogState((prev) => ({ ...prev, open: false }));
+  const closeDialog = () =>
+    setDialogState((prev) => ({ ...prev, open: false }));
 
   const handleRename = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -126,7 +144,7 @@ export function TeamSettings() {
     try {
       const updated = await renameWorkspace(workspaceName.trim());
       setTeam((prev) => (prev ? { ...prev, workspace: updated } : prev));
-      toast.success('Workspace name saved.');
+      toast.success('Business name saved.');
     } catch (error: unknown) {
       toast.error(getErrorMessage(error));
     } finally {
@@ -163,7 +181,11 @@ export function TeamSettings() {
   };
 
   const handleRemove = async (member: TeamMember) => {
-    if (!window.confirm(`Remove ${member.fullName} (${member.email}) from the team?`)) {
+    if (
+      !window.confirm(
+        `Remove ${member.fullName} (${member.email}) from the team?`,
+      )
+    ) {
       return;
     }
 
@@ -180,40 +202,56 @@ export function TeamSettings() {
   };
 
   return (
-    <div className="space-y-6">
-      <form onSubmit={handleRename} className="space-y-2">
-        <Label htmlFor="workspace-name">Workspace Name</Label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            id="workspace-name"
-            required
-            minLength={2}
-            maxLength={120}
-            className="border-zinc-800 bg-zinc-900 text-zinc-100"
-            value={workspaceName}
-            disabled={!team.canManage}
-            onChange={(e) => setWorkspaceName(e.target.value)}
-          />
-          {team.canManage ? (
-            <Button
-              type="submit"
-              disabled={isRenaming || workspaceName.trim() === team.workspace.name}
-            >
-              {isRenaming ? 'Saving...' : 'Save Name'}
-            </Button>
-          ) : null}
+    <div className="space-y-8">
+      {!canEditTeam ? (
+        <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          You can view team details, but your account cannot change the business profile or member access.
         </div>
-      </form>
+      ) : null}
+      <section className="max-w-2xl space-y-3">
+        <div>
+          <h3 className="text-sm font-medium text-zinc-100">Business Profile</h3>
+          <p className="mt-1 text-xs text-zinc-500">
+            This name identifies your business across the app.
+          </p>
+        </div>
+        <form onSubmit={handleRename} className="space-y-2">
+          <Label htmlFor="business-name">Business Name</Label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id="business-name"
+              required
+              minLength={2}
+              maxLength={120}
+              className="border-zinc-800 bg-zinc-900 text-zinc-100"
+              value={workspaceName}
+              disabled={!canManageTeam}
+              onChange={(e) => setWorkspaceName(e.target.value)}
+            />
+            {canManageTeam ? (
+              <Button
+                type="submit"
+                disabled={
+                  isRenaming || workspaceName.trim() === team.workspace.name
+                }
+              >
+                {isRenaming ? 'Saving...' : 'Save Name'}
+              </Button>
+            ) : null}
+          </div>
+        </form>
+      </section>
 
-      <div className="space-y-3">
+      <section className="space-y-3 border-t border-zinc-800 pt-6">
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-medium text-zinc-100">Team Members</p>
             <p className="text-xs text-zinc-500">
-              Everyone here works inside this workspace, limited to the features you allow.
+              Everyone here works inside this business, limited to the features
+              you allow.
             </p>
           </div>
-          {team.canManage ? (
+          {canManageTeam ? (
             <Button type="button" onClick={() => openDialog(null)}>
               <Plus className="mr-2 h-4 w-4" />
               Add Member
@@ -240,7 +278,9 @@ export function TeamSettings() {
                       <p className="font-medium text-zinc-100">
                         {member.fullName}
                         {member.id === currentUser?.id ? (
-                          <span className="ml-1 text-xs text-zinc-500">(you)</span>
+                          <span className="ml-1 text-xs text-zinc-500">
+                            (you)
+                          </span>
                         ) : null}
                       </p>
                       <p className="text-xs text-zinc-500">{member.email}</p>
@@ -253,12 +293,16 @@ export function TeamSettings() {
                     ) : null}
                   </div>
                 </TableCell>
-                <TableCell className="text-sm text-zinc-300">{ROLE_LABELS[member.role]}</TableCell>
+                <TableCell className="text-sm text-zinc-300">
+                  {ROLE_LABELS[member.role]}
+                </TableCell>
                 <TableCell className="max-w-xs text-sm text-zinc-400">
                   {accessLabel(member)}
                 </TableCell>
                 <TableCell>
-                  <Badge variant={member.status === 'active' ? 'success' : 'danger'}>
+                  <Badge
+                    variant={member.status === 'active' ? 'success' : 'danger'}
+                  >
                     {member.status === 'active' ? 'Active' : 'Disabled'}
                   </Badge>
                 </TableCell>
@@ -292,7 +336,7 @@ export function TeamSettings() {
             ))}
           </TableBody>
         </Table>
-      </div>
+      </section>
 
       <TeamMemberDialog
         key={dialogNonce}

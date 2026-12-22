@@ -44,8 +44,11 @@ export class AdminUsersController {
   }
 
   @Delete('workspaces/:id')
-  deleteWorkspace(@Param('id', ParseObjectIdPipe) id: string): Promise<{ status: string }> {
-    return this.adminUsersService.deleteWorkspace(id).then(() => ({ status: 'DELETED' }));
+  async deleteWorkspace(
+    @Param('id', ParseObjectIdPipe) id: string,
+  ): Promise<{ status: string; storageCleanupFailed: boolean }> {
+    const result = await this.adminUsersService.deleteWorkspace(id);
+    return { status: 'DELETED', ...result };
   }
 
   @Post()
@@ -90,7 +93,7 @@ export class AdminUsersController {
     @Body() dto: UpdateAdminUserWorkspaceRoleDto,
   ): Promise<{ status: string }> {
     return this.adminUsersService
-      .updateUserWorkspaceRole(id, workspaceId, dto.role, dto.dataAccess)
+      .updateUserWorkspaceRole(id, workspaceId, dto.role, dto.dataAccess, dto.permissions)
       .then(() => ({ status: 'ROLE_UPDATED' }));
   }
 

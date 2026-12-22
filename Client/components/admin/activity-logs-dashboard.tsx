@@ -105,7 +105,7 @@ function LogDetails({ log }: { log: ActivityLog }) {
       <DetailRow label="Duration" value={log.durationMs !== null ? `${log.durationMs} ms` : null} />
       <DetailRow label="User" value={log.userEmail} />
       <DetailRow label="User ID" value={log.userId} />
-      <DetailRow label="Workspace" value={log.workspaceName ?? log.workspaceId} />
+      <DetailRow label="Business" value={log.workspaceName ?? log.workspaceId} />
       <DetailRow label="IP address" value={log.ip} />
       <DetailRow label="Device" value={log.userAgent} />
       <DetailRow label="Error code" value={log.errorCode} />

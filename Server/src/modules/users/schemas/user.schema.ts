@@ -47,9 +47,9 @@ export class User {
 
   /**
    * Feature permission keys (see Permission enum). Defaults to the wildcard
-   * ['*'] for every existing/self-signup account, meaning unrestricted —
-   * exactly today's behavior. Restriction only applies once a Super Admin
-   * explicitly narrows this to a specific subset.
+   * ['*'] for existing/self-signup accounts, meaning unrestricted. An explicit
+   * empty list denies every feature for accounts an administrator has
+   * configured without any grants.
    */
   @Prop({ type: [String], default: [ALL_PERMISSIONS_WILDCARD] })
   permissions!: string[];

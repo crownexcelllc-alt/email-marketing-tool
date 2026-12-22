@@ -57,7 +57,7 @@ export class SenderAccountsService {
     const workspaceId = await this.resolveWorkspaceId(query.workspaceId, authUser);
 
     const filter: Record<string, unknown> = { workspaceId: this.toObjectId(workspaceId) };
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     appendOwnerScope(filter, access.dataAccess.senderAccounts, authUser.sub);
     if (query.channelType) {
       filter.channelType = query.channelType;
@@ -391,7 +391,7 @@ export class SenderAccountsService {
       _id: this.toObjectId(id),
       workspaceId: workspaceObjectId,
     };
-    const access = await this.workspacesService.getMemberDataAccess(workspaceId, authUser.sub);
+    const access = await this.workspacesService.getUserDataAccess(workspaceId, authUser);
     appendOwnerScope(filter, access.dataAccess.senderAccounts, authUser.sub);
 
     const query = this.senderAccountModel.findOne(filter);
@@ -448,7 +448,7 @@ export class SenderAccountsService {
       throw new AppException(HttpStatus.NOT_FOUND, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
     }
 
-    await this.workspacesService.getMemberDataAccess(finalWorkspaceId, authUser.sub);
+    await this.workspacesService.getUserDataAccess(finalWorkspaceId, authUser);
 
     return finalWorkspaceId;
   }

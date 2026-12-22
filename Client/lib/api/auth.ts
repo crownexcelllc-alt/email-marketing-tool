@@ -3,7 +3,7 @@ import type {
   AuthSession,
   AuthUser,
   LoginInput,
-  LoginOtpResponse,
+  LoginResponse,
   SignupInput,
   SignupOtpResponse,
   VerifyOtpInput,
@@ -63,7 +63,7 @@ function normalizeUser(input: unknown): AuthUser {
   return { id, email, fullName, workspaceId, roles, isSuperAdmin, permissions, status };
 }
 
-function normalizeSession(input: unknown): AuthSession {
+export function normalizeSession(input: unknown): AuthSession {
   const record = getRecord(input);
   if (!record) {
     throw new Error('Invalid auth response received from the API.');
@@ -81,7 +81,7 @@ function normalizeSession(input: unknown): AuthSession {
   };
 }
 
-export async function loginRequest(input: LoginInput): Promise<LoginOtpResponse> {
+export async function loginRequest(input: LoginInput): Promise<LoginResponse> {
   const payload = await apiRequest<unknown, LoginInput>({
     method: 'POST',
     url: '/auth/login',
@@ -89,14 +89,18 @@ export async function loginRequest(input: LoginInput): Promise<LoginOtpResponse>
   });
 
   const record = getRecord(payload);
-  if (!record || record.status !== 'OTP_REQUIRED') {
+  if (!record) {
     throw new Error('Invalid response received from login API.');
   }
 
-  return {
-    status: 'OTP_REQUIRED',
-    email: getString(record, ['email']) || input.email,
-  };
+  if (record.status === 'OTP_REQUIRED') {
+    return {
+      status: 'OTP_REQUIRED',
+      email: getString(record, ['email']) || input.email,
+    };
+  }
+
+  return normalizeSession(payload);
 }
 
 export async function verifyLoginOtpRequest(input: VerifyOtpInput): Promise<AuthSession> {

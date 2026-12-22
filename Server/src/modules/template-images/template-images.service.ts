@@ -3,7 +3,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { extname, isAbsolute, join, posix as pathPosix } from 'path';
+import { dirname, extname, isAbsolute, join, posix as pathPosix, resolve } from 'path';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { WorkspacesService } from '../workspaces/workspaces.service';
@@ -57,6 +57,24 @@ export class TemplateImagesService {
     private readonly configService: ConfigService,
     private readonly workspacesService: WorkspacesService,
   ) {}
+
+  async deleteWorkspaceStorage(workspaceId: string): Promise<void> {
+    if (!Types.ObjectId.isValid(workspaceId)) {
+      throw new AppException(HttpStatus.BAD_REQUEST, 'INVALID_WORKSPACE_ID', 'Invalid business id');
+    }
+
+    const uploadRoot = resolve(this.getSettings().uploadDir);
+    const workspaceDirectory = resolve(uploadRoot, workspaceId);
+    if (dirname(workspaceDirectory) !== uploadRoot) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_WORKSPACE_STORAGE_PATH',
+        'Invalid business storage path',
+      );
+    }
+
+    await rm(workspaceDirectory, { recursive: true, force: true });
+  }
 
   async browse(
     query: ListTemplateImagesDto,

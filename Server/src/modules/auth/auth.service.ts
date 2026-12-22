@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
+import { isEmail } from 'class-validator';
 import { createTransport } from 'nodemailer';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ALL_PERMISSIONS_WILDCARD } from '../../common/constants/permission.enum';
@@ -22,6 +23,22 @@ import { OtpPurpose, OtpVerification } from './schemas/otp-verification.schema';
 import { buildOtpEmail } from './templates/otp-email.template';
 
 const PASSWORD_SALT_ROUNDS = 12;
+
+function isLocalhostOrigin(origin?: string): boolean {
+  if (!origin) return false;
+
+  try {
+    const hostname = new URL(origin).hostname.toLowerCase();
+    return (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '[::1]' ||
+      hostname === '::1'
+    );
+  } catch {
+    return false;
+  }
+}
 
 @Injectable()
 export class AuthService {
@@ -73,8 +90,51 @@ export class AuthService {
     };
   }
 
-  async login(dto: LoginDto): Promise<{ status: string; email: string }> {
+  async login(
+    dto: LoginDto,
+    origin?: string,
+  ): Promise<AuthResponse | { status: 'OTP_REQUIRED'; email: string }> {
     const email = dto.email.trim().toLowerCase();
+    const localTestLogin = this.configService.get<{
+      enabled: boolean;
+      username: string;
+      password: string;
+    }>('app.localTestLogin', { infer: true });
+
+    if (
+      this.configService.get<string>('app.nodeEnv', { infer: true }) === 'development' &&
+      localTestLogin?.enabled &&
+      isLocalhostOrigin(origin) &&
+      email === localTestLogin.username.toLowerCase() &&
+      dto.password === localTestLogin.password
+    ) {
+      const localUser = await this.usersService.findByEmailLocalPart(email);
+      if (!localUser) {
+        throw new AppException(
+          HttpStatus.UNAUTHORIZED,
+          'INVALID_CREDENTIALS',
+          'Invalid email or password',
+        );
+      }
+      if (localUser.status === UserAccountStatus.DISABLED) {
+        throw new AppException(
+          HttpStatus.FORBIDDEN,
+          'ACCOUNT_DISABLED',
+          'Your account has been disabled. Contact your administrator.',
+        );
+      }
+
+      return this.buildAuthResponse(localUser);
+    }
+
+    if (!isEmail(email)) {
+      throw new AppException(
+        HttpStatus.UNAUTHORIZED,
+        'INVALID_CREDENTIALS',
+        'Invalid email or password',
+      );
+    }
+
     const user = await this.usersService.findByEmailWithPassword(email);
 
     if (!user?.passwordHash) {
@@ -176,7 +236,130 @@ export class AuthService {
     }
 
     return {
-      user: this.toPublicUser(user),
+      user: {
+        ...this.toPublicUser(user),
+        workspaceId: authUser.workspaceId,
+      },
+    };
+  }
+
+  async startSuperAdminWorkspaceSession(
+    authUser: AuthUser,
+    workspaceId: string,
+  ): Promise<AuthResponse> {
+    const user = await this.usersService.findById(authUser.sub);
+    if (!user?.isSuperAdmin) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'SUPER_ADMIN_REQUIRED',
+        'Only a Super Admin can open a business session.',
+      );
+    }
+    if (user.status === UserAccountStatus.DISABLED) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'ACCOUNT_DISABLED',
+        'Your account has been disabled. Contact your administrator.',
+      );
+    }
+
+    const workspace = await this.workspacesService.findById(workspaceId);
+    if (!workspace) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'BUSINESS_NOT_FOUND', 'Business not found');
+    }
+
+    const token = this.jwtService.sign({
+      sub: user.id,
+      email: user.email,
+      workspaceId: workspace.id,
+      actingAsWorkspaceId: workspace.id,
+      roles: [],
+    } satisfies JwtPayload);
+
+    return {
+      accessToken: token,
+      tokenType: 'Bearer',
+      user: {
+        ...this.toPublicUser(user),
+        workspaceId: workspace.id,
+      },
+    };
+  }
+
+  async startSuperAdminUserSession(
+    authUser: AuthUser,
+    workspaceId: string,
+    targetUserId: string,
+  ): Promise<AuthResponse> {
+    const actor = await this.usersService.findById(authUser.sub);
+    if (!actor?.isSuperAdmin) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'SUPER_ADMIN_REQUIRED',
+        'Only a Super Admin can open a user session.',
+      );
+    }
+    if (actor.status === UserAccountStatus.DISABLED) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'ACCOUNT_DISABLED',
+        'Your account has been disabled. Contact your administrator.',
+      );
+    }
+
+    const [workspace, targetUser] = await Promise.all([
+      this.workspacesService.findById(workspaceId),
+      this.usersService.findById(targetUserId),
+    ]);
+    if (!workspace) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'BUSINESS_NOT_FOUND', 'Business not found');
+    }
+    if (!targetUser) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'USER_NOT_FOUND', 'User not found');
+    }
+    if (targetUser.status === UserAccountStatus.DISABLED) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'ACCOUNT_DISABLED',
+        'This user account is disabled and cannot be opened.',
+      );
+    }
+
+    const workspaceMember = workspace.members.find(
+      (member) => member.userId.toString() === targetUser.id,
+    );
+    const userMembership = targetUser.workspaces.find(
+      (membership) => membership.workspaceId.toString() === workspace.id,
+    );
+    if (!workspaceMember || !userMembership) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'USER_NOT_IN_BUSINESS',
+        'This user is not a member of the selected business.',
+      );
+    }
+    if (workspaceMember.role !== userMembership.role) {
+      throw new AppException(
+        HttpStatus.CONFLICT,
+        'WORKSPACE_MEMBERSHIP_INCONSISTENT',
+        'The user role is inconsistent across business membership records.',
+      );
+    }
+
+    const token = this.jwtService.sign({
+      sub: targetUser.id,
+      email: targetUser.email,
+      workspaceId: workspace.id,
+      roles: [userMembership.role],
+    } satisfies JwtPayload);
+
+    return {
+      accessToken: token,
+      tokenType: 'Bearer',
+      user: {
+        ...this.toPublicUser(targetUser),
+        workspaceId: workspace.id,
+      },
     };
   }
 
@@ -258,7 +441,7 @@ export class AuthService {
         role: workspaceRole.role,
       })),
       isSuperAdmin: user.isSuperAdmin ?? false,
-      permissions: user.permissions?.length ? user.permissions : [ALL_PERMISSIONS_WILDCARD],
+      permissions: user.permissions ?? [ALL_PERMISSIONS_WILDCARD],
       status: user.status ?? UserAccountStatus.ACTIVE,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,

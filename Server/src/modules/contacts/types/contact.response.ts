@@ -22,6 +22,7 @@ export interface ContactResponse {
   subscriptionStatus: ContactSubscriptionStatus;
   source: ContactSource;
   notes: string;
+  createdBy?: { id: string; fullName: string; email: string } | null;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -89,4 +90,3 @@ export interface ContactCategorySummaryResponse {
   total: number;
   categories: ContactCategorySummaryItemResponse[];
 }
-

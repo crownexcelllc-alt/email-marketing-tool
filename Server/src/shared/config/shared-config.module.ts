@@ -10,6 +10,7 @@ import { envValidationSchema } from './env.validation';
       isGlobal: true,
       cache: true,
       expandVariables: true,
+      envFilePath: ['.env.local', '.env'],
       load: configuration,
       validationSchema: envValidationSchema,
       validationOptions: {

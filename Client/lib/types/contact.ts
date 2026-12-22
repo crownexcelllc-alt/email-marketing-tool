@@ -17,6 +17,7 @@ export interface Contact {
   subscriptionStatus?: string;
   source?: string;
   notes?: string;
+  createdBy?: { id: string; fullName: string; email: string } | null;
   createdAt?: string;
   updatedAt?: string;
 }

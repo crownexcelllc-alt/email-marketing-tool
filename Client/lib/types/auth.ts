@@ -37,6 +37,8 @@ export interface LoginOtpResponse {
   email: string;
 }
 
+export type LoginResponse = LoginOtpResponse | AuthSession;
+
 export interface VerifyOtpInput {
   email: string;
   code: string;

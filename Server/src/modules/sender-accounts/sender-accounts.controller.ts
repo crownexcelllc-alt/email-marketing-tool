@@ -33,6 +33,7 @@ export class SenderAccountsController {
   constructor(private readonly senderAccountsService: SenderAccountsService) {}
 
   @Post()
+  @RequirePermission(Permission.SENDER_ACCOUNTS, 'edit')
   create(
     @Body() dto: CreateSenderAccountDto,
     @CurrentUser() authUser: AuthUser,
@@ -65,6 +66,7 @@ export class SenderAccountsController {
   }
 
   @Patch(':id')
+  @RequirePermission(Permission.SENDER_ACCOUNTS, 'edit')
   update(
     @Param('id', ParseObjectIdPipe) id: string,
     @Body() dto: UpdateSenderAccountDto,
@@ -74,6 +76,7 @@ export class SenderAccountsController {
   }
 
   @Delete(':id')
+  @RequirePermission(Permission.SENDER_ACCOUNTS, 'edit')
   remove(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -82,6 +85,7 @@ export class SenderAccountsController {
   }
 
   @Post(':id/test')
+  @RequirePermission(Permission.SENDER_ACCOUNTS, 'edit')
   test(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,

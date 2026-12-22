@@ -28,6 +28,8 @@ import {
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { canEditFeature } from '@/lib/constants/permissions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import { ComposeDialog, type ComposeFields } from '@/components/inbox/compose-dialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -180,6 +182,8 @@ const SOON: Record<string, { icon: LucideIcon; title: string; blurb: string }> =
 
 export default function InboxPage() {
   const router = useRouter();
+  const currentUser = useAuthStore((state) => state.user);
+  const canEditInbox = canEditFeature(currentUser, 'inbox');
 
   // Data
   const [threads, setThreads] = useState<InboxThreadSummary[]>([]);
@@ -355,6 +359,7 @@ export default function InboxPage() {
   };
 
   const toggleStar = (threadId: string) => {
+    if (!canEditInbox) return;
     setStarred((prev) => {
       const next = new Set(prev);
       if (next.has(threadId)) next.delete(threadId);
@@ -365,6 +370,7 @@ export default function InboxPage() {
   };
 
   const moveToTrash = (threadId: string) => {
+    if (!canEditInbox) return;
     setTrashed((prev) => {
       const next = new Set(prev).add(threadId);
       persistTrashed(next);
@@ -385,6 +391,7 @@ export default function InboxPage() {
   };
 
   const deleteForever = (threadId: string) => {
+    if (!canEditInbox) return;
     setTrashed((prev) => {
       const next = new Set(prev);
       next.delete(threadId);
@@ -411,6 +418,7 @@ export default function InboxPage() {
   };
 
   const createFolder = () => {
+    if (!canEditInbox) return;
     const name = newFolderName.trim();
     if (!name) return;
     const folder: MailFolder = { id: uid(), name };
@@ -425,6 +433,7 @@ export default function InboxPage() {
   };
 
   const deleteFolder = (folderId: string) => {
+    if (!canEditInbox) return;
     setFolders((prev) => {
       const next = prev.filter((f) => f.id !== folderId);
       persistFolders(next);
@@ -443,6 +452,7 @@ export default function InboxPage() {
   };
 
   const handleSync = async () => {
+    if (!canEditInbox) return;
     setIsSyncing(true);
     try {
       const result = await syncInbox();
@@ -463,6 +473,7 @@ export default function InboxPage() {
   };
 
   const handleSuggest = async () => {
+    if (!canEditInbox) return;
     if (!thread) return;
     setIsSuggesting(true);
     try {
@@ -477,6 +488,7 @@ export default function InboxPage() {
   };
 
   const handleSend = async () => {
+    if (!canEditInbox) return;
     if (!thread || !body.trim()) return;
     setIsSending(true);
     try {
@@ -525,6 +537,7 @@ export default function InboxPage() {
   };
 
   const deleteDraft = (id: string) => {
+    if (!canEditInbox) return;
     setDrafts((prev) => {
       const next = prev.filter((d) => d.id !== id);
       persistDrafts(next);
@@ -672,6 +685,7 @@ export default function InboxPage() {
     });
   };
   const bulkStar = (star: boolean) => {
+    if (!canEditInbox) return;
     setStarred((prev) => {
       const next = new Set(prev);
       selectedThreadIds.forEach((id) => (star ? next.add(id) : next.delete(id)));
@@ -681,6 +695,7 @@ export default function InboxPage() {
     setSelectedThreadIds(new Set());
   };
   const bulkTrash = () => {
+    if (!canEditInbox) return;
     setTrashed((prev) => {
       const next = new Set(prev);
       selectedThreadIds.forEach((id) => next.add(id));
@@ -753,17 +768,17 @@ export default function InboxPage() {
           </DropdownMenu>
         </div>
 
-        <Button onClick={handleSync} disabled={isSyncing}>
+        {canEditInbox ? <Button onClick={handleSync} disabled={isSyncing}>
           {isSyncing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
           Sync
-        </Button>
+        </Button> : null}
       </header>
 
       {/* Email client */}
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
         {/* Rail */}
         <aside className="hidden w-56 shrink-0 flex-col border-r border-gray-200 bg-gray-50/70 lg:flex">
-          <div className="p-3">
+          {canEditInbox ? <div className="p-3">
             <button
               onClick={() => openCompose()}
               disabled={mailboxes.length === 0}
@@ -772,7 +787,7 @@ export default function InboxPage() {
               <PenSquare className="h-4 w-4" />
               New message
             </button>
-          </div>
+          </div> : null}
 
           <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
             {RAIL.map((item) => {
@@ -825,13 +840,13 @@ export default function InboxPage() {
             {/* Folders */}
             <div className="mt-3 flex items-center justify-between px-2.5 pb-1 pt-2">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Folders</span>
-              <button
+              {canEditInbox ? <button
                 onClick={() => setCreatingFolder((v) => !v)}
                 className="rounded p-0.5 text-gray-400 hover:text-sky-600"
                 aria-label="New folder"
               >
                 <Plus className="h-4 w-4" />
-              </button>
+              </button> : null}
             </div>
             {creatingFolder && (
               <div className="mb-1 px-1">
@@ -863,13 +878,13 @@ export default function InboxPage() {
                       active ? 'bg-sky-500/10 font-semibold text-sky-700' : 'font-medium text-gray-700 hover:bg-gray-100'
                     }`}
                   >
-                    <button
+                    {canEditInbox ? <button
                       onClick={() => selectView('folder', f.id)}
                       className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
                       <FolderClosed className={`h-4 w-4 shrink-0 ${active ? 'text-sky-600' : 'text-gray-400'}`} />
                       <span className="truncate">{f.name}</span>
-                    </button>
+                    </button> : null}
                     {folderCount(f.id) > 0 && (
                       <span className="rounded-full bg-gray-200 px-1.5 py-0.5 text-[11px] font-semibold text-gray-600">
                         {folderCount(f.id)}
@@ -929,7 +944,9 @@ export default function InboxPage() {
             total={draftList.length}
             search={search}
             onSearch={setSearch}
-            onOpen={(d) => openCompose(d)}
+            onOpen={(d) => {
+              if (canEditInbox) openCompose(d);
+            }}
             onDelete={deleteDraft}
             mailboxName={(id) => mailboxById.get(id)?.email ?? 'inbox'}
             page={pageSafe}
@@ -994,7 +1011,7 @@ export default function InboxPage() {
                   </button>
                 </div>
 
-                {isThreadView && selectedThreadIds.size > 0 && (
+                {canEditInbox && isThreadView && selectedThreadIds.size > 0 && (
                   <div className="flex items-center justify-between rounded-lg bg-sky-50 px-2.5 py-1.5 text-xs">
                     <span className="font-medium text-sky-700">{selectedThreadIds.size} selected</span>
                     <div className="flex items-center gap-1">
@@ -1381,7 +1398,7 @@ export default function InboxPage() {
                           className="w-full resize-none bg-transparent px-3 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400"
                         />
                         <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-                          <Button
+                          {canEditInbox ? <Button
                             variant="outline"
                             size="sm"
                             className="border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
@@ -1395,11 +1412,11 @@ export default function InboxPage() {
                               <Sparkles className="mr-2 h-4 w-4 text-indigo-500" />
                             )}
                             AI draft
-                          </Button>
-                          <Button size="sm" onClick={handleSend} disabled={isSending || !body.trim()}>
+                          </Button> : null}
+                          {canEditInbox ? <Button size="sm" onClick={handleSend} disabled={isSending || !body.trim()}>
                             {isSending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
                             Send
-                          </Button>
+                          </Button> : null}
                         </div>
                       </div>
                       {!aiEnabled && (
@@ -1416,7 +1433,7 @@ export default function InboxPage() {
         )}
       </div>
 
-      <ComposeDialog
+      {canEditInbox ? <ComposeDialog
         open={composeOpen}
         onOpenChange={setComposeOpen}
         mailboxes={mailboxes}
@@ -1424,7 +1441,7 @@ export default function InboxPage() {
         initialDraft={editingDraft}
         onSent={handleComposeSent}
         onSaveDraft={handleSaveDraft}
-      />
+      /> : null}
     </section>
   );
 }

@@ -18,6 +18,11 @@ function resolveCorsOrigins(nodeEnv: string, rawOrigins: string): string[] {
 export const appConfig = registerAs('app', () => ({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 5000),
+  localTestLogin: {
+    enabled: process.env.LOCAL_TEST_LOGIN_ENABLED === 'true',
+    username: process.env.LOCAL_TEST_LOGIN_USERNAME ?? '',
+    password: process.env.LOCAL_TEST_LOGIN_PASSWORD ?? '',
+  },
   apiPrefix: process.env.API_PREFIX ?? '',
   requestBodyLimit: process.env.REQUEST_BODY_LIMIT ?? '50mb',
   corsOrigins: resolveCorsOrigins(

@@ -21,6 +21,8 @@ import { DashboardOverviewSkeleton } from '@/components/dashboard/dashboard-over
 import { getDashboardOverview } from '@/lib/api/dashboard';
 import { getTeam } from '@/lib/api/team';
 import { HttpClientError } from '@/lib/api/errors';
+import { hasPermission } from '@/lib/constants/permissions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import type {
   DashboardActivityChannel,
   DashboardActivityItem,
@@ -74,6 +76,11 @@ const CHANNEL_STYLE: Record<DashboardActivityChannel, { bg: string; fg: string }
 };
 
 export function DashboardOverview() {
+  const currentUser = useAuthStore((state) => state.user);
+  const canViewContacts = hasPermission(currentUser, 'contacts');
+  const canViewCampaigns = hasPermission(currentUser, 'campaigns');
+  const canViewHistory = hasPermission(currentUser, 'history');
+  const canViewTeam = hasPermission(currentUser, 'team');
   const [data, setData] = useState<DashboardOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -85,7 +92,13 @@ export function DashboardOverview() {
     else setLoading(true);
     setError(null);
     try {
-      setData(await getDashboardOverview());
+      setData(
+        await getDashboardOverview({
+          contacts: canViewContacts,
+          campaigns: canViewCampaigns,
+          history: canViewHistory,
+        }),
+      );
     } catch (err: unknown) {
       const message = getErrorMessage(err);
       setError(message);
@@ -94,7 +107,7 @@ export function DashboardOverview() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [canViewCampaigns, canViewContacts, canViewHistory]);
 
   useEffect(() => {
     void loadDashboard();
@@ -108,6 +121,8 @@ export function DashboardOverview() {
   // Read once on mount, not on the 15s poll: the workspace name rarely
   // changes and the greeting is the only thing here that needs it.
   useEffect(() => {
+    if (!canViewTeam) return;
+
     let active = true;
     void (async () => {
       try {
@@ -121,7 +136,7 @@ export function DashboardOverview() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [canViewTeam]);
 
   if (loading) return <DashboardOverviewSkeleton />;
 
@@ -149,6 +164,8 @@ export function DashboardOverview() {
 
   const emailSpark = data.trend.slice(-14).map((p) => p.emailSent);
   const waSpark = data.trend.slice(-14).map((p) => p.whatsappSent);
+  const canViewAnyDashboardData =
+    data.availability.contacts || data.availability.campaigns || data.availability.history;
 
   return (
     <div
@@ -170,7 +187,7 @@ export function DashboardOverview() {
               </span>
             </h2>
             <p className="mt-0.5 text-sm text-gray-500">
-              Your audience, campaign throughput and engagement — in one view.
+              Your dashboard reflects the business data available to your account.
             </p>
           </div>
           <button
@@ -183,6 +200,8 @@ export function DashboardOverview() {
           </button>
         </div>
 
+        {data.availability.campaigns ? (
+          <>
         {/* Hero: summary tiles + trend chart */}
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -201,7 +220,9 @@ export function DashboardOverview() {
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <MiniTile label="Contacts" value={formatNumber(t.totalContacts)} bar={C.sky} />
+              {data.availability.contacts ? (
+                <MiniTile label="Contacts" value={formatNumber(t.totalContacts)} bar={C.sky} />
+              ) : null}
               <MiniTile label="Campaigns" value={formatNumber(t.totalCampaigns)} bar={C.violet} />
               <MiniTile
                 label={m.uniqueOpeners === null ? 'Emails opened' : 'Unique openers'}
@@ -265,8 +286,8 @@ export function DashboardOverview() {
           />
         </div>
 
-        {/* Funnel + score + activity */}
-        <div className="grid gap-4 lg:grid-cols-3">
+        {/* Campaign engagement */}
+        <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center gap-2">
               <span
@@ -305,6 +326,18 @@ export function DashboardOverview() {
             </div>
           </div>
 
+        </div>
+          </>
+        ) : data.availability.contacts ? (
+          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+            <p className="text-sm font-medium text-gray-500">Contacts in your business</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums text-gray-900">
+              {formatNumber(t.totalContacts)}
+            </p>
+          </div>
+        ) : null}
+
+        {data.availability.history ? (
           <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center gap-2">
               <span
@@ -325,7 +358,13 @@ export function DashboardOverview() {
               </ul>
             )}
           </div>
-        </div>
+        ) : null}
+
+        {!canViewAnyDashboardData ? (
+          <div className="rounded-2xl border border-gray-200 bg-white p-6 text-sm text-gray-600 shadow-sm">
+            Your account does not currently have access to dashboard data. Ask a Super Admin to update your access.
+          </div>
+        ) : null}
       </div>
     </div>
   );

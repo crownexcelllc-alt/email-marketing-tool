@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
 import { QUEUE_WORKERS_ENABLED } from '../queue/queue.constants';
 import { SenderAccountsModule } from '../sender-accounts/sender-accounts.module';
+import { WorkspacesModule } from '../workspaces/workspaces.module';
 import { WARMUP_QUEUE_NAME } from './constants/warmup.enums';
 import { WarmupEvent, WarmupEventSchema } from './schemas/warmup-event.schema';
 import { WarmupController } from './warmup.controller';
@@ -19,6 +20,7 @@ const workerProviders = QUEUE_WORKERS_ENABLED ? [WarmupProcessor] : [];
     AuthModule,
     // Re-uses the SenderAccount model + secrets (encrypt/decrypt) service.
     SenderAccountsModule,
+    WorkspacesModule,
     MongooseModule.forFeature([{ name: WarmupEvent.name, schema: WarmupEventSchema }]),
     BullModule.registerQueue({ name: WARMUP_QUEUE_NAME }),
   ],

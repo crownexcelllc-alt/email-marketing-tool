@@ -335,22 +335,30 @@ export async function getDashboardRecentActivity(): Promise<DashboardActivityIte
   });
 }
 
-export async function getDashboardOverview(): Promise<DashboardOverview> {
+export async function getDashboardOverview(
+  access: { contacts: boolean; campaigns: boolean; history: boolean } = {
+    contacts: true,
+    campaigns: true,
+    history: true,
+  },
+): Promise<DashboardOverview> {
   const [contacts, campaigns, recentActivity, engagement] = await Promise.all([
-    getContacts({ page: 1, limit: 1 }),
-    fetchAllCampaigns(),
-    getDashboardRecentActivity(),
-    apiRequest<{ openers: number; clickers: number }>({
-      method: 'GET',
-      url: '/campaigns/email-engagement',
-    }).catch(() => null),
+    access.contacts ? getContacts({ page: 1, limit: 1 }) : Promise.resolve(null),
+    access.campaigns ? fetchAllCampaigns() : Promise.resolve([]),
+    access.history ? getDashboardRecentActivity() : Promise.resolve([]),
+    access.campaigns
+      ? apiRequest<{ openers: number; clickers: number }>({
+          method: 'GET',
+          url: '/campaigns/email-engagement',
+        }).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   const snapshot = computeCampaignSnapshot(campaigns);
   const trend = buildTrend(campaigns);
 
   const totals: DashboardTotals = {
-    totalContacts: contacts.pagination.total,
+    totalContacts: contacts?.pagination.total ?? 0,
     totalCampaigns: snapshot.totalCampaigns,
     totalEmailsSent: snapshot.emailSent,
     totalWhatsAppMessages: snapshot.whatsappSent,
@@ -359,6 +367,7 @@ export async function getDashboardOverview(): Promise<DashboardOverview> {
   const quickStats = toDashboardQuickStats(snapshot);
 
   return {
+    availability: access,
     totals,
     metrics: {
       emailSent: snapshot.emailSent,

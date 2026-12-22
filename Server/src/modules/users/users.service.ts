@@ -49,6 +49,16 @@ export class UsersService {
     return this.userModel.findOne({ email }).select('+passwordHash').exec();
   }
 
+  async findByEmailLocalPart(localPart: string): Promise<UserDocument | null> {
+    const escapedLocalPart = localPart.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const matches = await this.userModel
+      .find({ email: new RegExp(`^${escapedLocalPart}@`, 'i') })
+      .limit(2)
+      .exec();
+
+    return matches.length === 1 ? matches[0] : null;
+  }
+
   async findById(userId: string): Promise<UserDocument | null> {
     return this.userModel.findById(userId).exec();
   }
@@ -92,7 +102,7 @@ export class UsersService {
       email: input.email,
       passwordHash: input.passwordHash,
       isSuperAdmin: input.isSuperAdmin ?? false,
-      permissions: input.permissions?.length ? input.permissions : [ALL_PERMISSIONS_WILDCARD],
+      permissions: input.permissions ?? [ALL_PERMISSIONS_WILDCARD],
       createdByAdminId: this.toObjectId(input.createdByAdminId, 'INVALID_ADMIN_ID'),
     });
   }
@@ -102,9 +112,7 @@ export class UsersService {
     if (input.fullName !== undefined) update.fullName = input.fullName;
     if (input.isSuperAdmin !== undefined) update.isSuperAdmin = input.isSuperAdmin;
     if (input.permissions !== undefined) {
-      update.permissions = input.permissions.length
-        ? input.permissions
-        : [ALL_PERMISSIONS_WILDCARD];
+      update.permissions = input.permissions;
     }
     if (input.status !== undefined) update.status = input.status;
 

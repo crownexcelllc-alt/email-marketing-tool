@@ -8,7 +8,13 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { ArrowLeft, Eye, EyeOff, MailOpen, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { HttpClientError } from '@/lib/api/errors';
@@ -35,13 +41,21 @@ function getErrorMessage(error: unknown): string {
 export function LoginForm({ nextUrl }: LoginFormProps) {
   const router = useRouter();
   const login = useAuthStore((state) => state.login);
+  const setSession = useAuthStore((state) => state.setSession);
   const verifyLoginOtp = useAuthStore((state) => state.verifyLoginOtp);
   const resendLoginOtp = useAuthStore((state) => state.resendSignupOtp);
   const storeLoading = useAuthStore((state) => state.isLoading);
 
   const [step, setStep] = useState<'login' | 'otp'>('login');
   const [loginEmail, setLoginEmail] = useState<string>('');
-  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [otpDigits, setOtpDigits] = useState<string[]>([
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+  ]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState<number>(0);
@@ -79,12 +93,19 @@ export function LoginForm({ nextUrl }: LoginFormProps) {
 
     try {
       const response = await login(values);
-      setLoginEmail(response.email);
-      setStep('otp');
-      setOtpDigits(['', '', '', '', '', '']);
-      setOtpError(null);
-      setResendCooldown(60);
-      toast.success('Verification code sent to your email.');
+      if (!('token' in response)) {
+        setLoginEmail(response.email);
+        setStep('otp');
+        setOtpDigits(['', '', '', '', '', '']);
+        setOtpError(null);
+        setResendCooldown(60);
+        toast.success('Verification code sent to your email.');
+        return;
+      }
+
+      setSession(response);
+      toast.success('Signed in successfully.');
+      goToDashboard();
     } catch (error: unknown) {
       const message = getErrorMessage(error);
       setSubmitError(message);
@@ -155,7 +176,10 @@ export function LoginForm({ nextUrl }: LoginFormProps) {
     }
   };
 
-  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleOtpKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>,
+  ) => {
     if (e.key === 'Backspace') {
       if (!otpDigits[index] && index > 0) {
         const newDigits = [...otpDigits];
@@ -197,9 +221,12 @@ export function LoginForm({ nextUrl }: LoginFormProps) {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
             <MailOpen className="h-6 w-6 animate-pulse" />
           </div>
-          <CardTitle className="text-2xl font-bold tracking-tight">Verify it&apos;s you</CardTitle>
+          <CardTitle className="text-2xl font-bold tracking-tight">
+            Verify it&apos;s you
+          </CardTitle>
           <CardDescription className="px-4 text-sm mt-2">
-            We sent a 6-digit code to <span className="font-semibold text-foreground">{loginEmail}</span>.
+            We sent a 6-digit code to{' '}
+            <span className="font-semibold text-foreground">{loginEmail}</span>.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6 pb-8 px-8">
@@ -231,7 +258,11 @@ export function LoginForm({ nextUrl }: LoginFormProps) {
               </p>
             )}
 
-            <Button type="submit" className="w-full h-11 text-base font-semibold" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              className="w-full h-11 text-base font-semibold"
+              disabled={isSubmitting}
+            >
               {isSubmitting ? (
                 <span className="flex items-center justify-center gap-2">
                   <RefreshCw className="h-4 w-4 animate-spin" />
@@ -252,8 +283,12 @@ export function LoginForm({ nextUrl }: LoginFormProps) {
                 disabled={resendCooldown > 0 || isResending}
                 className="font-medium text-primary hover:underline focus:outline-none disabled:opacity-50 disabled:no-underline flex items-center gap-1"
               >
-                {isResending && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
-                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+                {isResending && (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                )}
+                {resendCooldown > 0
+                  ? `Resend in ${resendCooldown}s`
+                  : 'Resend code'}
               </button>
             </div>
 
@@ -275,15 +310,30 @@ export function LoginForm({ nextUrl }: LoginFormProps) {
     <Card>
       <CardHeader>
         <CardTitle>Welcome back</CardTitle>
-        <CardDescription>Sign in to access your marketing workspace.</CardDescription>
+        <CardDescription>Sign in to manage your business.</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="space-y-4" onSubmit={onSubmit}>
           <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" autoComplete="email" {...form.register('email')} />
+            <Label htmlFor="email">
+              {process.env.NEXT_PUBLIC_LOCAL_TEST_LOGIN === 'true'
+                ? 'Email or local test username'
+                : 'Email'}
+            </Label>
+            <Input
+              id="email"
+              type={
+                process.env.NEXT_PUBLIC_LOCAL_TEST_LOGIN === 'true'
+                  ? 'text'
+                  : 'email'
+              }
+              autoComplete="username"
+              {...form.register('email')}
+            />
             {form.formState.errors.email && (
-              <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
+              <p className="text-xs text-destructive">
+                {form.formState.errors.email.message}
+              </p>
             )}
           </div>
 
@@ -317,24 +367,35 @@ export function LoginForm({ nextUrl }: LoginFormProps) {
                 className="text-muted-foreground hover:text-foreground focus:outline-none transition-colors"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
               </button>
             </div>
             {form.formState.errors.password && (
-              <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
+              <p className="text-xs text-destructive">
+                {form.formState.errors.password.message}
+              </p>
             )}
           </div>
 
-          {submitError && <p className="text-sm text-destructive">{submitError}</p>}
+          {submitError && (
+            <p className="text-sm text-destructive">{submitError}</p>
+          )}
 
           <Button type="submit" className="w-full" disabled={isSubmitting}>
-            {isSubmitting ? 'Sending code...' : 'Sign in'}
+            {isSubmitting ? 'Signing in...' : 'Sign in'}
           </Button>
         </form>
 
         <p className="mt-4 text-center text-sm text-muted-foreground">
           New here?{' '}
-          <Link href={ROUTES.auth.signup} className="font-medium text-foreground underline">
+          <Link
+            href={ROUTES.auth.signup}
+            className="font-medium text-foreground underline"
+          >
             Create an account
           </Link>
         </p>

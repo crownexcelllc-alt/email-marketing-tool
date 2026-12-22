@@ -61,9 +61,7 @@ export class TeamService {
       workspace: { id: workspace.id, name: workspace.name },
       canManage: this.canManage(actor),
       members: users.map((user) => {
-        const membership = workspace.members.find(
-          (entry) => entry.userId.toString() === user.id,
-        );
+        const membership = workspace.members.find((entry) => entry.userId.toString() === user.id);
         return this.toMember(
           user,
           workspaceId,
@@ -194,7 +192,7 @@ export class TeamService {
       );
     }
 
-    if (membership.role === WorkspaceRole.OWNER) {
+    if (membership.role === WorkspaceRole.OWNER && !actor.isSuperAdmin) {
       throw new AppException(
         HttpStatus.FORBIDDEN,
         'CANNOT_MODIFY_OWNER',
@@ -289,7 +287,7 @@ export class TeamService {
       email: user.email,
       role: membership?.role ?? WorkspaceRole.MEMBER,
       isSuperAdmin: user.isSuperAdmin ?? false,
-      permissions: user.permissions?.length ? user.permissions : [ALL_PERMISSIONS_WILDCARD],
+      permissions: user.permissions ?? [ALL_PERMISSIONS_WILDCARD],
       dataAccess,
       status: user.status ?? UserAccountStatus.ACTIVE,
       createdAt: user.createdAt,

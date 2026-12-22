@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { HttpClientError } from '@/lib/api/errors';
+import { canEditFeature } from '@/lib/constants/permissions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import {
   deleteTemplate,
   getTemplateById,
@@ -35,6 +37,8 @@ function toPreviewDocument(html: string): string {
 
 export default function TemplateDetailsPage() {
   const router = useRouter();
+  const currentUser = useAuthStore((state) => state.user);
+  const canEditTemplates = canEditFeature(currentUser, 'templates');
   const params = useParams<{ templateId: string }>();
   const templateId = useMemo(() => decodeURIComponent(params.templateId ?? ''), [params.templateId]);
 
@@ -117,7 +121,7 @@ export default function TemplateDetailsPage() {
             Back
           </Button>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {canEditTemplates ? <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               onClick={() => {
@@ -140,7 +144,7 @@ export default function TemplateDetailsPage() {
               <Trash2 className="mr-1 h-4 w-4" />
               {isDeleting ? 'Deleting...' : 'Delete'}
             </Button>
-          </div>
+          </div> : null}
         </div>
       </div>
 

@@ -12,7 +12,10 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Permission } from '../../common/constants/permission.enum';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -28,7 +31,8 @@ import {
 } from './types/template-image.response';
 
 @Controller('template-images')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermission(Permission.TEMPLATES)
 export class TemplateImagesController {
   constructor(private readonly templateImagesService: TemplateImagesService) {}
 
@@ -41,6 +45,7 @@ export class TemplateImagesController {
   }
 
   @Post('folders')
+  @RequirePermission(Permission.TEMPLATES, 'edit')
   createFolder(
     @Body() dto: CreateTemplateImageFolderDto,
     @CurrentUser() authUser: AuthUser,
@@ -49,6 +54,7 @@ export class TemplateImagesController {
   }
 
   @Delete('folders/:id')
+  @RequirePermission(Permission.TEMPLATES, 'edit')
   removeFolder(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -57,6 +63,7 @@ export class TemplateImagesController {
   }
 
   @Post('upload')
+  @RequirePermission(Permission.TEMPLATES, 'edit')
   @UseInterceptors(FileInterceptor('file'))
   upload(
     @UploadedFile() file: Express.Multer.File | undefined,
@@ -67,6 +74,7 @@ export class TemplateImagesController {
   }
 
   @Delete('files/:id')
+  @RequirePermission(Permission.TEMPLATES, 'edit')
   removeFile(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
@@ -75,6 +83,7 @@ export class TemplateImagesController {
   }
 
   @Patch('files/:id/move')
+  @RequirePermission(Permission.TEMPLATES, 'edit')
   moveFile(
     @Param('id', ParseObjectIdPipe) id: string,
     @Body() dto: MoveTemplateImageFileDto,

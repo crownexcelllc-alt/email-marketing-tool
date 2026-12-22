@@ -6,6 +6,12 @@ export interface WorkspaceDataAccess {
   contacts: WorkspaceDataScope;
   senderAccounts: WorkspaceDataScope;
   templates: WorkspaceDataScope;
+  warmup: WorkspaceDataScope;
+  inbox: WorkspaceDataScope;
+  segments: WorkspaceDataScope;
+  analytics: WorkspaceDataScope;
+  emailVerifier: WorkspaceDataScope;
+  history: WorkspaceDataScope;
 }
 
 export interface TeamMember {

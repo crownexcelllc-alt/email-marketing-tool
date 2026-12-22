@@ -40,6 +40,7 @@ export class TemplatesController {
   constructor(private readonly templatesService: TemplatesService) {}
 
   @Post()
+  @RequirePermission(Permission.TEMPLATES, 'edit')
   create(
     @Body() dto: CreateTemplateDto,
     @CurrentUser() authUser: AuthUser,
@@ -90,6 +91,7 @@ export class TemplatesController {
   }
 
   @Patch(':id')
+  @RequirePermission(Permission.TEMPLATES, 'edit')
   update(
     @Param('id', ParseObjectIdPipe) id: string,
     @Body() dto: UpdateTemplateDto,
@@ -99,6 +101,7 @@ export class TemplatesController {
   }
 
   @Delete(':id')
+  @RequirePermission(Permission.TEMPLATES, 'edit')
   remove(
     @Param('id', ParseObjectIdPipe) id: string,
     @CurrentUser() authUser: AuthUser,
