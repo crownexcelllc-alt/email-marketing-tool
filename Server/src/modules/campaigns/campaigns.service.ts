@@ -324,7 +324,7 @@ export class CampaignsService {
     const openedIds = engagement.filter((row) => row.opens > 0).map((row) => row._id);
     const clickedIds = engagement.filter((row) => row.clicks > 0).map((row) => row._id);
 
-    const [sentCount, pendingCount] = await Promise.all([
+    const [sentCount, pendingCount, failedCount] = await Promise.all([
       this.campaignRecipientModel
         .countDocuments({
           campaignId: campaign._id,
@@ -351,11 +351,18 @@ export class CampaignsService {
           ],
         })
         .exec(),
+      this.campaignRecipientModel
+        .countDocuments({
+          campaignId: campaign._id,
+          status: CampaignRecipientStatus.FAILED,
+        })
+        .exec(),
     ]);
 
     const summary = {
       sent: sentCount,
       pending: pendingCount,
+      failed: failedCount,
       opened: openedIds.length,
       clicked: clickedIds.length,
       notOpened: Math.max(0, sentCount - openedIds.length),
@@ -386,6 +393,8 @@ export class CampaignsService {
           failureReason: { $regex: DAILY_LIMIT_FAILURE_PATTERN },
         },
       ];
+    } else if (tab === 'failed') {
+      filterQuery.status = CampaignRecipientStatus.FAILED;
     } else if (tab === 'opened') {
       filterQuery.status = CampaignRecipientStatus.SENT;
       filterQuery._id = { $in: openedIds };
@@ -1722,6 +1731,7 @@ export class CampaignsService {
       sentRecipients,
       failedRecipients,
       skippedRecipients,
+      pendingRecipients,
       limitFailedRecipients,
       [engagement],
     ] = await Promise.all([
@@ -1736,6 +1746,16 @@ export class CampaignsService {
       this.campaignRecipientModel.countDocuments({
         campaignId: campaign._id,
         status: CampaignRecipientStatus.SKIPPED,
+      }),
+      this.campaignRecipientModel.countDocuments({
+        campaignId: campaign._id,
+        status: {
+          $in: [
+            CampaignRecipientStatus.PENDING,
+            CampaignRecipientStatus.QUEUED,
+            CampaignRecipientStatus.SENDING,
+          ],
+        },
       }),
       this.campaignRecipientModel.countDocuments({
         campaignId: campaign._id,
@@ -1754,7 +1774,10 @@ export class CampaignsService {
     ]);
 
     const totalRecipients = campaign.stats?.totalRecipients || campaign.contactIds.length || 0;
-    const computedRemaining = Math.max(0, totalRecipients - sentRecipients);
+    // Remaining means recipients that are still waiting to be processed. A
+    // permanently failed recipient is completed work and belongs in Failed,
+    // so it must not inflate the remaining count.
+    const computedRemaining = pendingRecipients;
 
     return {
       id: campaign.id,

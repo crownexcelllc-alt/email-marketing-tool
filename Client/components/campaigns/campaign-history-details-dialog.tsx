@@ -262,6 +262,7 @@ export function CampaignHistoryDetailsPanel({
   const summary = data?.summary || {
     sent: 0,
     pending: 0,
+    failed: 0,
     opened: 0,
     clicked: 0,
     notOpened: 0,
@@ -291,9 +292,13 @@ export function CampaignHistoryDetailsPanel({
     : 'Daily Sending Limit Reached';
   const rawPending = summary.pending;
   const queuedPending = campaign?.stats?.queuedRecipients ?? rawPending;
-  const effectivePending = status === 'completed' ? Math.max(queuedPending, 0) : Math.max(rawPending, 0);
+  const effectivePending = data
+    ? Math.max(rawPending, 0)
+    : status === 'completed'
+      ? Math.max(queuedPending, 0)
+      : Math.max(rawPending, 0);
   const recipientTotal = campaign?.stats?.totalRecipients ?? summary.sent + effectivePending;
-  const failedRecipients = campaign?.stats?.failedRecipients ?? 0;
+  const failedRecipients = data?.summary.failed ?? campaign?.stats?.failedRecipients ?? 0;
   const showLimitAlert =
     (status === 'paused' || status === 'running' || status === 'scheduled') &&
     (Boolean(campaign?.limitFailedAt) || isLimitStopReason) &&
@@ -511,7 +516,7 @@ export function CampaignHistoryDetailsPanel({
         )}
 
         {/* Metric Cards Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-6">
           <button
             onClick={() => handleFilterChange('all')}
             className={`flex flex-col items-center justify-between p-3 rounded-xl border transition-all text-center ${
@@ -554,6 +559,21 @@ export function CampaignHistoryDetailsPanel({
             <span className="text-xs font-medium uppercase tracking-wider">Remaining</span>
             <span className={`text-2xl font-extrabold mt-1 ${filter === 'pending' ? 'text-blue-400' : 'text-zinc-100'}`}>
               {effectivePending}
+            </span>
+          </button>
+
+          <button
+            onClick={() => handleFilterChange('failed')}
+            className={`flex flex-col items-center justify-between p-3 rounded-xl border transition-all text-center ${
+              filter === 'failed'
+                ? 'border-red-500 bg-zinc-100 text-zinc-100 shadow-lg shadow-red-950/10'
+                : 'border-zinc-800 bg-zinc-900/60 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <XCircle className={`h-5 w-5 mb-2 ${filter === 'failed' ? 'text-red-400' : 'text-zinc-500'}`} />
+            <span className="text-xs font-medium uppercase tracking-wider">Failed</span>
+            <span className={`text-2xl font-extrabold mt-1 ${filter === 'failed' ? 'text-red-400' : 'text-zinc-100'}`}>
+              {failedRecipients}
             </span>
           </button>
 
@@ -624,7 +644,7 @@ export function CampaignHistoryDetailsPanel({
             </Button>
           </div>
           <div className="text-xs text-zinc-400">
-            Showing contacts for status: <span className="font-semibold text-zinc-200">{filter === 'all' ? 'Recipients' : filter === 'sent' ? 'Sent' : filter === 'pending' ? 'Remaining' : filter === 'opened' ? 'Opened' : filter === 'clicked' ? 'Clicked' : filter === 'notOpened' ? 'Not Opened' : filter}</span>
+            Showing contacts for status: <span className="font-semibold text-zinc-200">{filter === 'all' ? 'Recipients' : filter === 'sent' ? 'Sent' : filter === 'pending' ? 'Remaining' : filter === 'failed' ? 'Failed' : filter === 'opened' ? 'Opened' : filter === 'clicked' ? 'Clicked' : filter === 'notOpened' ? 'Not Opened' : filter}</span>
           </div>
         </div>
 
@@ -662,7 +682,17 @@ export function CampaignHistoryDetailsPanel({
                   <TableRow key={item.id} className="border-b border-zinc-850 hover:bg-transparent transition-colors">
                     <TableCell className="font-medium text-zinc-200">{item.name || '-'}</TableCell>
                     <TableCell className="text-zinc-450">{item.email}</TableCell>
-                    <TableCell>{renderStatusBadge(item)}</TableCell>
+                    <TableCell>
+                      {renderStatusBadge(item)}
+                      {item.status === 'failed' ? (
+                        <p
+                          className="mt-1 max-w-[18rem] truncate text-[11px] text-red-300/80"
+                          title={item.failureReason || 'No failure reason was recorded.'}
+                        >
+                          {item.failureReason || 'No failure reason was recorded.'}
+                        </p>
+                      ) : null}
+                    </TableCell>
                     <TableCell>{renderActivityTime(item)}</TableCell>
                   </TableRow>
                 ))

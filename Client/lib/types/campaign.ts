@@ -119,6 +119,7 @@ export interface CampaignRecipientDetailsResult {
   summary: {
     sent: number;
     pending: number;
+    failed?: number;
     opened: number;
     clicked: number;
     notOpened: number;
