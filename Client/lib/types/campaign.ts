@@ -1,7 +1,8 @@
 export type CampaignChannel = 'email' | 'whatsapp';
 export type CampaignTargetMode = 'segment' | 'contacts' | 'category' | 'city' | 'country' | 'creator';
 export type CampaignScheduleMode = 'now' | 'scheduled';
-export type CampaignSendingProfile = 'custom' | 'safe';
+export const CAMPAIGN_SENDING_PROFILES = ['custom', 'safe', 'balanced'] as const;
+export type CampaignSendingProfile = (typeof CAMPAIGN_SENDING_PROFILES)[number];
 
 export interface CampaignBuilderValues {
   name: string;

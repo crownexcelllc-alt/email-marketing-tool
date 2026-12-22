@@ -119,6 +119,20 @@ export class SuppressionService {
     };
   }
 
+  /** A complaint may arrive days after the email that prompted it. */
+  async emailDeliveryIssuesSince(workspaceId: Types.ObjectId, since: Date) {
+    return this.suppressionModel
+      .find({
+        workspaceId,
+        channel: SuppressionChannel.EMAIL,
+        reason: { $in: [SuppressionReason.BOUNCED, SuppressionReason.COMPLAINT] },
+        createdAt: { $gte: since },
+      })
+      .select('address contactId')
+      .lean()
+      .exec();
+  }
+
   async checkSuppression(
     workspaceId: string,
     channel: SuppressionChannel,

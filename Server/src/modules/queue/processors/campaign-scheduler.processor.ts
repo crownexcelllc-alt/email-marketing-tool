@@ -10,12 +10,10 @@ import {
   CampaignDistributionStrategy,
   CampaignRecipientStatus,
   CampaignStatus,
-  SAFE_CAMPAIGN_SENDING_LIMITS,
 } from '../../campaigns/constants/campaign.enums';
 import {
-  isSafeEmailCampaign,
-  resolveSafeCampaignDailyLimit,
-  resolveSafeCampaignPacing,
+  resolveEmailPreset,
+  resolvePresetPacing,
 } from '../../campaigns/campaign-sending-profile.utils';
 import {
   DistributionRecipientInput,
@@ -171,12 +169,13 @@ export class CampaignSchedulerProcessor extends WorkerHost {
     let minDelay = channelLimits?.minDelaySeconds ?? settings?.sendingLimits?.minDelaySeconds ?? 50;
     let maxDelay = channelLimits?.maxDelaySeconds ?? settings?.sendingLimits?.maxDelaySeconds ?? 80;
     const respectSenderLimits = settings?.sendingLimits?.respectSenderLimits ?? true;
-    const safeEmailProfile = isSafeEmailCampaign(campaign);
+    const preset = resolveEmailPreset(campaign);
 
-    if (safeEmailProfile) {
-      dailyLimit = Math.min(dailyLimit, resolveSafeCampaignDailyLimit(campaign));
-      hourlyLimit = Math.min(hourlyLimit, SAFE_CAMPAIGN_SENDING_LIMITS.hourly);
-      ({ minDelaySeconds: minDelay, maxDelaySeconds: maxDelay } = resolveSafeCampaignPacing(
+    if (preset) {
+      dailyLimit = Math.min(dailyLimit, preset.dailyLimit);
+      hourlyLimit = Math.min(hourlyLimit, preset.hourlyLimit);
+      ({ minDelaySeconds: minDelay, maxDelaySeconds: maxDelay } = resolvePresetPacing(
+        preset,
         minDelay,
         maxDelay,
       ));
@@ -187,7 +186,7 @@ export class CampaignSchedulerProcessor extends WorkerHost {
       dailyLimit,
       hourlyLimit,
       respectSenderLimits,
-      safeEmailProfile,
+      Boolean(preset),
     );
     const normalizedSenders = normalizeSenderCapacities(senderInputs);
     if (!normalizedSenders.length) {
@@ -311,7 +310,10 @@ export class CampaignSchedulerProcessor extends WorkerHost {
         }
 
         if (campaign.channel === 'email') {
-          return this.queueService.enqueueEmailSend(payloadBase, { delay });
+          return this.queueService.enqueueEmailSend(
+            { ...payloadBase, queuedAt: now.getTime() },
+            { delay },
+          );
         }
 
         return this.queueService.enqueueWhatsappSend(payloadBase, { delay });
@@ -492,7 +494,7 @@ export class CampaignSchedulerProcessor extends WorkerHost {
     dailyLimit: number,
     hourlyLimit: number,
     respectSenderLimits: boolean,
-    safeEmailProfile: boolean,
+    hasPreset: boolean,
   ): Promise<DistributionSenderInput[]> {
     const channelType =
       campaign.channel === 'email' ? SenderChannelType.EMAIL : SenderChannelType.WHATSAPP;
@@ -512,19 +514,11 @@ export class CampaignSchedulerProcessor extends WorkerHost {
       const senderDaily = respectSenderLimits ? sender.email?.dailyLimit : undefined;
       const senderHourly = respectSenderLimits ? sender.email?.hourlyLimit : undefined;
 
-      if (safeEmailProfile) {
+      if (hasPreset) {
         return {
           senderAccountId: String(sender._id),
-          dailyLimit: Math.min(
-            senderDaily ?? Number.MAX_SAFE_INTEGER,
-            dailyLimit,
-            campaign.dailyCap ?? Number.MAX_SAFE_INTEGER,
-          ),
-          hourlyLimit: Math.min(
-            senderHourly ?? Number.MAX_SAFE_INTEGER,
-            hourlyLimit,
-            campaign.dailyCap ?? Number.MAX_SAFE_INTEGER,
-          ),
+          dailyLimit: Math.min(senderDaily ?? Number.MAX_SAFE_INTEGER, dailyLimit),
+          hourlyLimit: Math.min(senderHourly ?? Number.MAX_SAFE_INTEGER, hourlyLimit),
         };
       }
 

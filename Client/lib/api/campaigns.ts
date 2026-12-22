@@ -89,7 +89,7 @@ function buildPayload(
       values.scheduleMode === 'scheduled' && values.startAt
         ? new Date(values.startAt).toISOString()
         : undefined,
-    sendingProfile: values.sendingProfile ?? 'custom',
+    sendingProfile: values.channel === 'email' ? values.sendingProfile : 'custom',
     sendingWindowStart: values.sendingWindowStart,
     sendingWindowEnd: values.sendingWindowEnd,
     dailyCap: values.dailyCap,
@@ -138,7 +138,10 @@ function normalizeCampaign(input: unknown): Campaign {
     templateName: getString(record, ['templateName']) ?? null,
     templateSubject: getString(record, ['templateSubject']) ?? null,
     status: getString(record, ['status']),
-    sendingProfile: record.sendingProfile === 'safe' ? 'safe' : 'custom',
+    sendingProfile:
+      record.sendingProfile === 'safe' || record.sendingProfile === 'balanced'
+        ? record.sendingProfile
+        : 'custom',
     timezone: getString(record, ['timezone']),
     startAt: getString(record, ['startAt']) ?? null,
     sendingWindowStart: getString(record, ['sendingWindowStart']) ?? null,

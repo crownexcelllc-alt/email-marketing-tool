@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { campaignPauseLabel, CampaignSendingProfileBadge } from '@/components/campaigns/campaign-sending-profile';
 import { CampaignEditRerunDialog } from '@/components/campaigns/campaign-edit-rerun-dialog';
 import { CampaignHistoryDetailsPanel } from '@/components/campaigns/campaign-history-details-dialog';
 import { SendingLimitInfoDialog } from '@/components/campaigns/sending-limit-info-dialog';
@@ -225,10 +226,8 @@ function CampaignCard({
   const processed = sent + permanentFailed + skipped;
   const remaining = stats.queuedRecipients ?? Math.max(0, total - (sent + failed + skipped));
 
-  const isLimitReached =
-    campaign.stopReason === 'daily sending limit reached' ||
-    (campaign.status === 'paused' && Boolean(campaign.limitFailedAt));
-
+  const pauseLabel = campaignPauseLabel(campaign);
+  const isLimitReached = Boolean(pauseLabel);
   const isCompleted = campaign.status === 'completed' && remaining === 0 && permanentFailed === 0;
   const completedWithFailures = campaign.status === 'completed' && permanentFailed > 0 && remaining === 0;
   const isPartiallySent =
@@ -237,7 +236,7 @@ function CampaignCard({
   const showHistory = campaign.status === 'completed' && remaining === 0;
 
   const limitFailedTime = campaign.limitFailedAt || campaign.completedAt || campaign.updatedAt || null;
-  const limitResumeTime = campaign.limitResumeAt || (limitFailedTime ? new Date(new Date(limitFailedTime).getTime() + 24 * 60 * 60 * 1000).toISOString() : null);
+  const limitResumeTime = campaign.limitResumeAt;
 
   // Progress Bar Helper
   const renderProgress = () => {
@@ -264,7 +263,7 @@ function CampaignCard({
       titleClass = 'text-red-700';
       badgeClass = 'text-red-700 bg-red-100';
     } else if (isPartiallySent) {
-      progressTitle = 'Partially Sent (Daily Limit Reached)';
+      progressTitle = pauseLabel ?? 'Partially sent';
       titleClass = 'text-amber-700';
       badgeClass = 'text-amber-700 bg-amber-100';
     }
@@ -394,6 +393,7 @@ function CampaignCard({
                 </span>
               )}
             </Badge>
+            <CampaignSendingProfileBadge campaign={campaign} />
             <StatusBadge status={isPartiallySent ? 'partially_sent' : campaign.status} />
             {campaign.copyNumber === 0 || !campaign.copyNumber ? (
               <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800 font-medium">
@@ -579,10 +579,12 @@ function CampaignCard({
               <div className="rounded-lg border border-amber-100 bg-amber-50/50 p-3.5 text-xs text-amber-800 max-w-[340px] space-y-1 text-left lg:text-right flex flex-col items-start lg:items-end">
                 <div className="flex items-center gap-1.5 font-semibold text-amber-900">
                   <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                  <span>Google Workspace Limit</span>
+                  <span>{pauseLabel ?? 'Pending recipients'}</span>
                 </div>
                 <p className="text-zinc-500 leading-normal">
-                  The daily sending limit for this sender account has been fully used. Remaining emails will be paused and the campaign will automatically resume once the limit resets.
+                  {isLimitReached
+                    ? 'Remaining emails are pending. Sending will resume automatically.'
+                    : 'Some emails are still pending. You can resend the remaining emails.'}
                 </p>
                 <div className="mt-3 w-full border-t border-amber-200/50 pt-2.5 space-y-1.5 text-[11px]">
                   <div className="flex items-center justify-between gap-4">
@@ -590,7 +592,7 @@ function CampaignCard({
                     <span className="font-semibold text-zinc-700">{formatDate(campaign.startedAt)}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4">
-                    <span className="text-zinc-500 font-medium">Limit Reached:</span>
+                    <span className="text-zinc-500 font-medium">Stopped</span>
                     <span className="font-semibold text-zinc-700">{formatDate(limitFailedTime)}</span>
                   </div>
                   <div className="flex items-center justify-between gap-4">

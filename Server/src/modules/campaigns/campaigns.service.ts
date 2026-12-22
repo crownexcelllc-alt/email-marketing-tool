@@ -23,15 +23,11 @@ import {
   CampaignChannel,
   CampaignDistributionStrategy,
   CampaignSendingProfile,
-  SAFE_CAMPAIGN_SENDING_LIMITS,
   DAILY_LIMIT_FAILURE_PATTERN,
   CampaignStatus,
   CampaignRecipientStatus,
 } from './constants/campaign.enums';
-import {
-  isSafeEmailCampaign,
-  resolveSafeCampaignDailyLimit,
-} from './campaign-sending-profile.utils';
+import { resolveEmailPreset } from './campaign-sending-profile.utils';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
 import { ListCampaignAudienceDto } from './dto/list-campaign-audience.dto';
 import { ListCampaignsDto } from './dto/list-campaigns.dto';
@@ -731,14 +727,14 @@ export class CampaignsService {
       campaign.dailyCap = nextDailyCap;
     }
 
-    if (dto.sendingProfile !== undefined) {
-      const previousProfile = campaign.sendingProfile ?? CampaignSendingProfile.CUSTOM;
-      hasEdits ||= previousProfile !== dto.sendingProfile;
+    const profileChanged =
+      dto.sendingProfile !== undefined &&
+      (campaign.sendingProfile ?? CampaignSendingProfile.CUSTOM) !== dto.sendingProfile;
+    if (profileChanged) {
+      hasEdits = true;
       campaign.sendingProfile = dto.sendingProfile;
-      if (previousProfile !== dto.sendingProfile) {
-        campaign.sendingProfileStartedAt =
-          dto.sendingProfile === CampaignSendingProfile.SAFE ? new Date() : null;
-      }
+      campaign.sendingProfileStartedAt =
+        dto.sendingProfile === CampaignSendingProfile.SAFE ? new Date() : null;
     }
 
     if (dto.rampEnabled !== undefined) {
@@ -826,6 +822,7 @@ export class CampaignsService {
       .findOneAndUpdate(
         updateFilter,
         {
+          ...(profileChanged && { $unset: { balancedRampBySender: 1 } }),
           $set: {
             name: campaign.name,
             channel: campaign.channel,
@@ -997,26 +994,27 @@ export class CampaignsService {
     );
 
     // Seed the daily ramp so day one sends exactly rampStartCap, then +step/day.
-    const safeEmailProfile = isSafeEmailCampaign(campaign);
-    if (campaign.rampEnabled && !safeEmailProfile) {
+    const isBalanced = campaign.sendingProfile === CampaignSendingProfile.BALANCED;
+    const keepProgress =
+      isBalanced && campaign.status === CampaignStatus.PAUSED && campaign.sendingProfileStartedAt;
+    if (
+      campaign.channel === CampaignChannel.EMAIL &&
+      !keepProgress &&
+      (isBalanced || campaign.sendingProfile === CampaignSendingProfile.SAFE)
+    ) {
+      campaign.sendingProfileStartedAt =
+        campaign.startAt && campaign.startAt.getTime() > Date.now() ? campaign.startAt : new Date();
+    }
+    const preset = resolveEmailPreset(campaign);
+    if (campaign.rampEnabled && !preset) {
       campaign.dailyCap = campaign.rampStartCap;
       campaign.rampDayIndex = 0;
     }
 
-    if (safeEmailProfile) {
-      campaign.sendingProfileStartedAt =
-        campaign.startAt && campaign.startAt.getTime() > Date.now() ? campaign.startAt : new Date();
-    }
-    const safeDailyLimit = safeEmailProfile
-      ? resolveSafeCampaignDailyLimit(campaign)
-      : Number.MAX_SAFE_INTEGER;
     const senderCaps = eligibleSenders.map((sender) => ({
       senderAccountId: sender._id.toString(),
-      dailyLimit: Math.min(this.resolveSenderDailyLimit(sender, campaign.dailyCap), safeDailyLimit),
-      hourlyLimit: Math.min(
-        this.resolveSenderHourlyLimit(sender, campaign.dailyCap),
-        safeEmailProfile ? SAFE_CAMPAIGN_SENDING_LIMITS.hourly : Number.MAX_SAFE_INTEGER,
-      ),
+      dailyLimit: this.resolveSenderDailyLimit(sender, preset?.dailyLimit ?? campaign.dailyCap),
+      hourlyLimit: this.resolveSenderHourlyLimit(sender, preset?.hourlyLimit ?? campaign.dailyCap),
     }));
 
     this.campaignDistributionService.validateCampaignCanStart(
@@ -1042,6 +1040,7 @@ export class CampaignsService {
       .updateOne(
         { _id: campaign._id },
         {
+          ...(isBalanced && !keepProgress && { $unset: { balancedRampBySender: 1 } }),
           $set: {
             status: campaign.status,
             'stats.totalRecipients': campaign.stats.totalRecipients,
@@ -1235,7 +1234,15 @@ export class CampaignsService {
       updateFields.startedAt = new Date();
       campaign.startedAt = updateFields.startedAt;
     }
+    if (
+      campaign.sendingProfile === CampaignSendingProfile.BALANCED &&
+      (wasCancelled || !campaign.sendingProfileStartedAt)
+    ) {
+      updateFields.sendingProfileStartedAt = new Date();
+      updateFields.balancedRampBySender = {};
+    }
     if (wasCancelled) {
+      delete updateFields['stats.limitFailedRecipients'];
       updateFields.stats = campaign.stats;
       updateFields.completedAt = null;
       updateFields.limitFailedAt = null;

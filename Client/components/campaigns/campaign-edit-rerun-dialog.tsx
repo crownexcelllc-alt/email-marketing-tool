@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
+import { CampaignSendingProfilePicker } from '@/components/campaigns/campaign-sending-profile';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -78,6 +79,7 @@ function getCampaignComparable(campaign: Campaign) {
     contactIds: campaign.segmentId ? [] : campaign.contactIds,
     templateId: campaign.templateId ?? undefined,
     timezone: campaign.timezone ?? 'UTC',
+    sendingProfile: campaign.sendingProfile ?? 'custom',
     sendingWindowStart: normalizeOptionalString(campaign.sendingWindowStart),
     sendingWindowEnd: normalizeOptionalString(campaign.sendingWindowEnd),
     dailyCap: campaign.dailyCap ?? undefined,
@@ -93,6 +95,7 @@ function getValuesComparable(values: CampaignBuilderValues) {
     contactIds: values.targetMode === 'contacts' ? values.contactIds : [],
     templateId: values.templateId,
     timezone: values.timezone,
+    sendingProfile: values.sendingProfile ?? 'custom',
     sendingWindowStart: normalizeOptionalString(values.sendingWindowStart),
     sendingWindowEnd: normalizeOptionalString(values.sendingWindowEnd),
     dailyCap: values.dailyCap,
@@ -111,6 +114,7 @@ function hasCampaignChanges(campaign: Campaign, values: CampaignBuilderValues): 
     !sameStringArray(current.contactIds, next.contactIds) ||
     current.templateId !== next.templateId ||
     current.timezone !== next.timezone ||
+    current.sendingProfile !== next.sendingProfile ||
     current.sendingWindowStart !== next.sendingWindowStart ||
     current.sendingWindowEnd !== next.sendingWindowEnd ||
     current.dailyCap !== next.dailyCap
@@ -145,6 +149,7 @@ export function CampaignEditRerunDialog({ open, campaign, onOpenChange, onSucces
       senderAccountIds: [],
       templateId: '',
       scheduleMode: 'now',
+      sendingProfile: 'custom',
       timezone: 'UTC',
       startAt: '',
       sendingWindowStart: '',
@@ -167,6 +172,7 @@ export function CampaignEditRerunDialog({ open, campaign, onOpenChange, onSucces
       senderAccountIds: campaign.senderAccountIds,
       templateId: campaign.templateId ?? '',
       scheduleMode: 'now',
+      sendingProfile: campaign.sendingProfile ?? 'custom',
       timezone: campaign.timezone ?? 'UTC',
       startAt: '',
       sendingWindowStart: campaign.sendingWindowStart ?? '',
@@ -176,6 +182,7 @@ export function CampaignEditRerunDialog({ open, campaign, onOpenChange, onSucces
   }, [campaign, form, open]);
 
   const channel = useWatch({ control: form.control, name: 'channel' }) ?? 'email';
+  const profile = useWatch({ control: form.control, name: 'sendingProfile' }) ?? 'custom';
   const targetMode = useWatch({ control: form.control, name: 'targetMode' }) ?? 'contacts';
   const watchedContactIds = useWatch({ control: form.control, name: 'contactIds' }) ?? [];
   const watchedSegmentId = useWatch({ control: form.control, name: 'segmentId' }) ?? '';
@@ -374,6 +381,14 @@ export function CampaignEditRerunDialog({ open, campaign, onOpenChange, onSucces
                   message={form.formState.errors.senderAccountIds?.message as string | undefined}
                 />
               </div>
+
+              {channel === 'email' && (
+                <CampaignSendingProfilePicker
+                  value={profile}
+                  dailyCap={campaign?.dailyCap}
+                  onChange={(value) => form.setValue('sendingProfile', value, { shouldDirty: true })}
+                />
+              )}
 
               {/* Schedule */}
               <div className="space-y-2">

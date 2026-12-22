@@ -6,8 +6,10 @@ import { Transporter, createTransport } from 'nodemailer';
 import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app.exception';
 import {
+  BALANCED_CAMPAIGN_SENDING_LIMITS,
   CAMPAIGN_STOP_REASON_DAILY_LIMIT,
   CampaignChannel,
+  CampaignSendingProfile,
   DAILY_LIMIT_FAILURE_PATTERN,
   CampaignRecipientStatus,
   CampaignStatus,
@@ -17,11 +19,7 @@ import {
   CampaignRecipientDocument,
 } from '../campaigns/schemas/campaign-recipient.schema';
 import { Campaign, CampaignDocument } from '../campaigns/schemas/campaign.schema';
-import { SAFE_CAMPAIGN_SENDING_LIMITS } from '../campaigns/constants/campaign.enums';
-import {
-  isSafeEmailCampaign,
-  resolveSafeCampaignDailyLimit,
-} from '../campaigns/campaign-sending-profile.utils';
+import { resolveEmailPreset, sendingProfileDay } from '../campaigns/campaign-sending-profile.utils';
 import { Contact, ContactDocument } from '../contacts/schemas/contact.schema';
 import {
   SenderAccountStatus,
@@ -55,6 +53,7 @@ export interface EmailSendWorkerInput {
   campaignRecipientId: string;
   senderAccountId: string;
   contactId: string;
+  queuedAt?: number;
 }
 
 export type EmailSendProcessOutcome =
@@ -63,6 +62,7 @@ export type EmailSendProcessOutcome =
   | { type: 'permanent_failure'; message: string }
   | {
       type: 'rate_limited';
+      reason: 'hourly' | 'daily' | 'circuit_breaker';
       message: string;
       campaignId: string;
       workspaceId: string;
@@ -131,6 +131,7 @@ export class EmailService {
     ctx: EmailSendAttemptContext,
   ): Promise<EmailSendProcessOutcome> {
     const context = await this.loadContext(input);
+    if (!context) return { type: 'noop' };
 
     if (context.campaign.status !== CampaignStatus.RUNNING) {
       if (
@@ -216,6 +217,7 @@ export class EmailService {
       if (limitExceeded) {
         return {
           type: 'rate_limited',
+          reason: limitExceeded.reason,
           message: limitExceeded.message,
           campaignId: context.campaign._id.toString(),
           workspaceId: context.workspaceId.toString(),
@@ -409,6 +411,7 @@ export class EmailService {
 
           return {
             type: 'rate_limited',
+            reason: 'daily',
             message: `${failure.code}: ${failure.message}`,
             campaignId: context.campaign._id.toString(),
             workspaceId: context.workspaceId.toString(),
@@ -432,6 +435,7 @@ export class EmailService {
 
           return {
             type: 'rate_limited',
+            reason: 'circuit_breaker',
             message: `Circuit breaker triggered: ${failure.message}`,
             campaignId: context.campaign._id.toString(),
             workspaceId: context.workspaceId.toString(),
@@ -595,7 +599,7 @@ export class EmailService {
     await this.tryMarkCampaignCompleted(campaignId);
   }
 
-  private async loadContext(input: EmailSendWorkerInput): Promise<EmailSendContext> {
+  private async loadContext(input: EmailSendWorkerInput): Promise<EmailSendContext | null> {
     const campaignId = this.toObjectId(input.campaignId, 'INVALID_CAMPAIGN_ID');
     const campaignRecipientId = this.toObjectId(
       input.campaignRecipientId,
@@ -619,6 +623,12 @@ export class EmailService {
         'CAMPAIGN_RECIPIENT_CAMPAIGN_MISMATCH',
         'Campaign recipient does not belong to campaign',
       );
+    }
+
+    // A resume requeues pending recipients at the new profile's pace. Ignore
+    // delayed jobs from the old schedule, including jobs for a previous sender.
+    if (input.queuedAt !== undefined && recipient.queuedAt?.getTime() !== input.queuedAt) {
+      return null;
     }
 
     if (recipient.senderAccountId.toString() !== senderAccountId.toString()) {
@@ -1111,9 +1121,95 @@ export class EmailService {
     return resumeAt;
   }
 
+  // Decide once per sender and campaign day. Persist held days across worker
+  // restarts, manual pauses and automatic hourly/daily resumes.
+  private async balancedIncreases(context: EmailSendContext, now: Date): Promise<number> {
+    const { campaign, senderAccount, workspaceId } = context;
+    const senderId = senderAccount._id.toString();
+    const { dayIndex, previousStart, todayStart } = sendingProfileDay(campaign, now);
+    const previous = campaign.balancedRampBySender?.get(senderId);
+    const increases = previous?.increases ?? 0;
+    const limits = BALANCED_CAMPAIGN_SENDING_LIMITS;
+    if (
+      !dayIndex ||
+      previous?.dayIndex === dayIndex ||
+      limits.startDaily + increases * limits.dailyStep >= limits.maxDaily
+    ) {
+      return increases;
+    }
+
+    const sender = {
+      workspaceId,
+      senderAccountId: senderAccount._id,
+      channel: CampaignChannel.EMAIL,
+    };
+    const [sent, bounce, issues] = await Promise.all([
+      this.sendEventModel
+        .exists({
+          ...sender,
+          campaignId: campaign._id,
+          eventType: EmailSendEventType.SEND_SUCCESS,
+          createdAt: { $gte: previousStart, $lt: todayStart },
+        })
+        .exec(),
+      this.sendEventModel
+        .exists({
+          ...sender,
+          hardBounceCandidate: true,
+          createdAt: { $gte: previousStart },
+        })
+        .exec(),
+      this.suppressionService.emailDeliveryIssuesSince(workspaceId, previousStart),
+    ]);
+
+    // Suppressions belong to the business. Only hold senders that actually
+    // mailed an affected contact, including reports for an earlier campaign.
+    const reported =
+      issues.length > 0 &&
+      (await this.sendEventModel
+        .exists({
+          ...sender,
+          eventType: EmailSendEventType.SEND_SUCCESS,
+          $or: [
+            { address: { $in: issues.map((issue) => issue.address) } },
+            {
+              contactId: {
+                $in: issues.flatMap((issue) => (issue.contactId ? [issue.contactId] : [])),
+              },
+            },
+          ],
+        })
+        .exec());
+    const next = sent && !bounce && !reported ? increases + 1 : increases;
+    const key = `balancedRampBySender.${senderId}`;
+    await this.campaignModel
+      .updateOne(
+        {
+          _id: campaign._id,
+          sendingProfile: CampaignSendingProfile.BALANCED,
+          sendingProfileStartedAt: campaign.sendingProfileStartedAt,
+        },
+        { $set: { [key]: { dayIndex, increases: next } } },
+      )
+      .exec();
+
+    if (bounce || reported) {
+      this.auditService.record({
+        source: ActivityLogSource.SYSTEM,
+        level: ActivityLogLevel.WARNING,
+        category: 'sending',
+        action: `Balanced limit held for "${campaign.name}" after a bounce or complaint`,
+        success: true,
+        workspaceId: workspaceId.toString(),
+        details: { campaignId: campaign.id, senderAccountId: senderId, dayIndex },
+      });
+    }
+    return next;
+  }
+
   private async checkLimitsAndPauseIfNeeded(
     context: EmailSendContext,
-  ): Promise<{ message: string; resumeAt: Date } | null> {
+  ): Promise<{ reason: 'hourly' | 'daily'; message: string; resumeAt: Date } | null> {
     const settings = await this.workspaceSettingsModel
       .findOne({ workspaceId: context.workspaceId })
       .lean()
@@ -1135,27 +1231,14 @@ export class EmailService {
     let hourlyLimit = senderHourly ?? context.campaign.dailyCap ?? defaultHourlyLimit;
 
     const now = new Date();
-    const safeEmailProfile = isSafeEmailCampaign(context.campaign);
-
-    // Daily ramp: the daily ceiling auto-increases with days elapsed since launch —
-    // rampStartCap on day one, then +rampStepPerDay each day, capped at rampMaxCap
-    // (e.g. 30 → 40 → 50 … → 100). The rolling-24h daily limit below then yields
-    // roughly that many net-new sends per day as the previous day's sends age out.
-    // Hourly stays at the sender/default value so the DAILY limit is the binding daily
-    // constraint; a lower per-sender daily limit still wins.
-    if (safeEmailProfile) {
-      dailyLimit = Math.min(
-        defaultDailyLimit,
-        senderDaily ?? Number.MAX_SAFE_INTEGER,
-        context.campaign.dailyCap ?? Number.MAX_SAFE_INTEGER,
-        resolveSafeCampaignDailyLimit(context.campaign, now),
-      );
-      hourlyLimit = Math.min(
-        defaultHourlyLimit,
-        senderHourly ?? Number.MAX_SAFE_INTEGER,
-        context.campaign.dailyCap ?? Number.MAX_SAFE_INTEGER,
-        SAFE_CAMPAIGN_SENDING_LIMITS.hourly,
-      );
+    const increases =
+      context.campaign.sendingProfile === CampaignSendingProfile.BALANCED
+        ? await this.balancedIncreases(context, now)
+        : undefined;
+    const preset = resolveEmailPreset(context.campaign, now, increases);
+    if (preset) {
+      dailyLimit = Math.min(defaultDailyLimit, senderDaily ?? Infinity, preset.dailyLimit);
+      hourlyLimit = Math.min(defaultHourlyLimit, senderHourly ?? Infinity, preset.hourlyLimit);
     } else if (context.campaign.rampEnabled) {
       const launchedAt = context.campaign.startedAt ?? context.campaign.createdAt ?? now;
       const daysElapsed = Math.max(
@@ -1211,6 +1294,7 @@ export class EmailService {
       );
 
       return {
+        reason: 'hourly',
         message: `Hourly sending limit reached: ${hourlyLimit}`,
         resumeAt,
       };
@@ -1239,6 +1323,7 @@ export class EmailService {
       );
 
       return {
+        reason: 'daily',
         message: `Daily sending limit reached: ${dailyLimit}`,
         resumeAt,
       };

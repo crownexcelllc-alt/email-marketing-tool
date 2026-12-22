@@ -14,6 +14,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  CampaignSendingProfileBadge,
+  CampaignSendingProfilePicker,
+  SENDING_PROFILES,
+} from '@/components/campaigns/campaign-sending-profile';
 import { CampaignTestEmailCard } from '@/components/campaigns/campaign-test-email-card';
 import { CampaignHistoryDetailsPanel } from '@/components/campaigns/campaign-history-details-dialog';
 import {
@@ -380,6 +385,10 @@ function WorkspaceCampaignBuilder({
     control: form.control,
     name: 'sendingProfile',
   }) ?? 'custom';
+
+  const preset = watchedChannel === 'email' && watchedSendingProfile !== 'custom'
+    ? SENDING_PROFILES[watchedSendingProfile]
+    : null;
 
   const watchedTimezone = useWatch({
     control: form.control,
@@ -1518,69 +1527,32 @@ function WorkspaceCampaignBuilder({
             </div>
 
             {watchedChannel === 'email' && (
-              <div className="space-y-2 sm:col-span-2">
-                <Label>Sending limits</Label>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    aria-pressed={watchedSendingProfile === 'custom'}
-                    onClick={() => form.setValue('sendingProfile', 'custom', { shouldDirty: true })}
-                    className={`rounded-lg border p-3 text-left transition-colors ${
-                      watchedSendingProfile === 'custom'
-                        ? 'border-sky-500 bg-sky-500/10'
-                        : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
-                    }`}
-                  >
-                    <span className="block text-sm font-medium text-zinc-100">Custom limits</span>
-                    <span className="mt-1 block text-xs text-zinc-400">
-                      Keep using the daily cap and ramp settings below.
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={watchedSendingProfile === 'safe'}
-                    onClick={() => form.setValue('sendingProfile', 'safe', { shouldDirty: true })}
-                    className={`rounded-lg border p-3 text-left transition-colors ${
-                      watchedSendingProfile === 'safe'
-                        ? 'border-emerald-500 bg-emerald-500/10'
-                        : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
-                    }`}
-                  >
-                    <span className="block text-sm font-medium text-zinc-100">Safe limits</span>
-                    <span className="mt-1 block text-xs text-zinc-400">
-                      Start at 20 emails per sender per rolling 24 hours, increase 10% after each
-                      reset, up to 100/day. Maximum 50/hour with 50–80 second spacing.
-                    </span>
-                    <span className="mt-1 block text-xs text-emerald-300">
-                      Lower sender and business limits still apply.
-                    </span>
-                  </button>
-                </div>
+              <div className="md:col-span-2">
+                <CampaignSendingProfilePicker
+                  value={watchedSendingProfile}
+                  dailyCap={formValues.dailyCap}
+                  onChange={(profile) => form.setValue('sendingProfile', profile, { shouldDirty: true })}
+                />
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="dailyCap">Daily Cap</Label>
-              <Input
-                id="dailyCap"
-                type="number"
-                className="border-zinc-800 bg-zinc-900 text-zinc-100"
-                placeholder="1000"
-                {...form.register('dailyCap')}
-                disabled={watchedSendingProfile === 'safe' || form.watch('rampEnabled')}
-              />
-            </div>
-
-            {watchedSendingProfile === 'safe' && watchedChannel === 'email' && (
-              <p className="text-xs text-zinc-400 sm:col-span-2">
-                Safe limits control the volume automatically. Your custom cap and ramp values are
-                saved so you can switch back to Custom limits later.
-              </p>
+            {!preset && (
+              <div className="space-y-2">
+                <Label htmlFor="dailyCap">Daily Cap</Label>
+                <Input
+                  id="dailyCap"
+                  type="number"
+                  className="border-zinc-800 bg-zinc-900 text-zinc-100"
+                  placeholder="1000"
+                  {...form.register('dailyCap')}
+                  disabled={form.watch('rampEnabled')}
+                />
+              </div>
             )}
 
             {/* Daily ramp — auto-increasing daily volume */}
             <div className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 sm:col-span-2">
-              {watchedSendingProfile !== 'safe' && (
+              {!preset && (
                 <>
               <label className="flex cursor-pointer items-start gap-2.5">
                 <input
@@ -1650,7 +1622,7 @@ function WorkspaceCampaignBuilder({
                 </>
               )}
 
-              <label className="flex cursor-pointer items-start gap-2.5 border-t border-zinc-800 pt-3">
+              <label className={`flex cursor-pointer items-start gap-2.5 ${preset ? '' : 'border-t border-zinc-800 pt-3'}`}>
                 <input
                   type="checkbox"
                   className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-700 accent-sky-500"
@@ -1726,18 +1698,17 @@ function WorkspaceCampaignBuilder({
             </p>
             <p>
               <span className="text-zinc-500">Daily volume:</span>{' '}
-              {values.channel === 'email' && values.sendingProfile === 'safe'
-                ? 'Safe profile: 20/day to start, +10% per rolling 24-hour reset, up to 100/day'
+              {preset
+                ? `${preset.label} per sender. ${preset.volume}`
                 : values.rampEnabled
                 ? `Ramp ${values.rampStartCap ?? 30} → +${values.rampStepPerDay ?? 10}/day, up to ${values.rampMaxCap ?? 100}/day`
                 : values.dailyCap
                   ? `${values.dailyCap}/day`
                   : 'Account default'}
             </p>
-            {values.channel === 'email' && values.sendingProfile === 'safe' && (
+            {preset && (
               <p>
-                <span className="text-zinc-500">Safe pacing:</span> Up to 50 emails/hour, 50–80
-                seconds between sends
+                <span className="text-zinc-500">Pacing</span> {preset.pacing}
               </p>
             )}
             {values.mirrorToSentFolder && (
@@ -1873,11 +1844,7 @@ function WorkspaceCampaignBuilder({
                           <Badge variant={getStatusBadgeVariant(campaign.status)}>
                             {campaign.status ?? 'draft'}
                           </Badge>
-                          {campaign.channel === 'email' && campaign.sendingProfile === 'safe' && (
-                            <Badge className="border-emerald-700/50 bg-emerald-500/10 text-emerald-300">
-                              Safe limits
-                            </Badge>
-                          )}
+                          <CampaignSendingProfileBadge campaign={campaign} />
                         </div>
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
                           <span>

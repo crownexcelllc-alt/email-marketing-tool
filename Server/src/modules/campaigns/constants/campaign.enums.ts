@@ -21,6 +21,7 @@ export enum CampaignDistributionStrategy {
 export enum CampaignSendingProfile {
   CUSTOM = 'custom',
   SAFE = 'safe',
+  BALANCED = 'balanced',
 }
 
 export const SAFE_CAMPAIGN_SENDING_LIMITS = {
@@ -30,6 +31,15 @@ export const SAFE_CAMPAIGN_SENDING_LIMITS = {
   hourly: 50,
   minDelaySeconds: 50,
   maxDelaySeconds: 80,
+} as const;
+
+export const BALANCED_CAMPAIGN_SENDING_LIMITS = {
+  startDaily: 50,
+  dailyStep: 20,
+  maxDaily: 200,
+  hourly: 25,
+  minDelaySeconds: 120,
+  maxDelaySeconds: 180,
 } as const;
 
 export enum CampaignRecipientStatus {

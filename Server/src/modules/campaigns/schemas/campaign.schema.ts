@@ -78,6 +78,15 @@ export class CampaignStats {
   lastWhatsappStatusAt!: Date | null;
 }
 
+@Schema({ _id: false })
+class BalancedRampProgress {
+  @Prop({ type: Number, required: true, min: 0 })
+  dayIndex!: number;
+
+  @Prop({ type: Number, required: true, min: 0 })
+  increases!: number;
+}
+
 @Schema({ timestamps: true, collection: 'campaigns' })
 export class Campaign {
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Workspace', required: true, index: true })
@@ -116,6 +125,9 @@ export class Campaign {
 
   @Prop({ type: Date, default: null })
   sendingProfileStartedAt!: Date | null;
+
+  @Prop({ type: Map, of: SchemaFactory.createForClass(BalancedRampProgress) })
+  balancedRampBySender?: Map<string, BalancedRampProgress>;
 
   @Prop({ type: String, default: 'UTC' })
   timezone!: string;

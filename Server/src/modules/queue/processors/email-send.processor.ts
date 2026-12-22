@@ -130,12 +130,16 @@ export class EmailSendProcessor extends WorkerHost {
           },
         );
 
+        const reason =
+          outcome.reason === 'circuit_breaker'
+            ? 'repeated delivery failures'
+            : `${outcome.reason} sending limit reached`;
         this.logger.log(
-          `Scheduled campaign resume after daily limit campaign=${outcome.campaignId} resumeAt=${outcome.resumeAt}`,
+          `Scheduled campaign resume campaign=${outcome.campaignId} reason=${reason} resumeAt=${outcome.resumeAt}`,
         );
         await this.logSendEvent(outcome.campaignId, {
           level: ActivityLogLevel.WARNING,
-          action: `{campaign} paused — daily sending limit reached, resumes ${resumeAt.toISOString()}`,
+          action: `{campaign} paused — ${reason}, resumes ${resumeAt.toISOString()}`,
           success: true,
           details: { resumeAt: outcome.resumeAt },
         });
