@@ -12,6 +12,14 @@ import { ContactFormDialog } from '@/components/contacts/contact-form-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -310,6 +318,7 @@ function WorkspaceCampaignBuilder({
   const [isAudienceSaving, setIsAudienceSaving] = useState(false);
   const [lastLaunchedCampaignId, setLastLaunchedCampaignId] = useState<string | null>(null);
   const [deletingCampaignId, setDeletingCampaignId] = useState<string | null>(null);
+  const [campaignToDelete, setCampaignToDelete] = useState<Campaign | null>(null);
   const [pausingCampaignId, setPausingCampaignId] = useState<string | null>(null);
   const [resumingCampaignId, setResumingCampaignId] = useState<string | null>(null);
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
@@ -928,6 +937,12 @@ function WorkspaceCampaignBuilder({
     } finally {
       setDeletingCampaignId(null);
     }
+  };
+
+  const handleConfirmDeleteCampaign = async () => {
+    if (!campaignToDelete) return;
+    await handleDeleteCampaign(campaignToDelete);
+    setCampaignToDelete(null);
   };
 
   const handleResumeCampaign = async (campaign: Campaign) => {
@@ -1985,7 +2000,7 @@ function WorkspaceCampaignBuilder({
                           }
                           onClick={(event) => {
                             event.stopPropagation();
-                            void handleDeleteCampaign(campaign);
+                            setCampaignToDelete(campaign);
                           }}
                           disabled={deletingCampaignId === campaign.id}
                         >
@@ -2096,6 +2111,50 @@ function WorkspaceCampaignBuilder({
           campaign={detailsCampaign}
         />
       )}
+
+      <Dialog
+        open={Boolean(campaignToDelete)}
+        onOpenChange={(open) => {
+          if (!open && deletingCampaignId !== campaignToDelete?.id) {
+            setCampaignToDelete(null);
+          }
+        }}
+      >
+        <DialogContent
+          className="max-w-md"
+          aria-labelledby="campaign-delete-title"
+          showClose={deletingCampaignId !== campaignToDelete?.id}
+        >
+          <DialogHeader>
+            <DialogTitle id="campaign-delete-title">Delete campaign?</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete {campaignToDelete?.name}? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setCampaignToDelete(null)}
+              disabled={deletingCampaignId === campaignToDelete?.id}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              className="bg-red-600 text-white hover:bg-red-700"
+              onClick={() => void handleConfirmDeleteCampaign()}
+              disabled={deletingCampaignId === campaignToDelete?.id}
+            >
+              {deletingCampaignId === campaignToDelete?.id ? (
+                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+              ) : null}
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {canEditContacts ? <ContactFormDialog
         open={Boolean(editingAudienceContact)}
