@@ -21,6 +21,7 @@ import {
 import { Campaign, CampaignDocument } from '../campaigns/schemas/campaign.schema';
 import { resolveEmailPreset, sendingProfileDay } from '../campaigns/campaign-sending-profile.utils';
 import { Contact, ContactDocument } from '../contacts/schemas/contact.schema';
+import { ContactSubscriptionStatus } from '../contacts/constants/contact.enums';
 import {
   SenderAccountStatus,
   SenderChannelType,
@@ -255,6 +256,20 @@ export class EmailService {
         return { type: 'suppressed' };
       }
 
+      if (context.contact.subscriptionStatus === ContactSubscriptionStatus.UNSUBSCRIBED) {
+        await this.markRecipientSuppressed(context);
+        await this.recordSendEvent({
+          context,
+          eventType: EmailSendEventType.SEND_SKIPPED_SUPPRESSED,
+          failureCategory: EmailFailureCategory.PERMANENT,
+          failureCode: 'CONTACT_UNSUBSCRIBED',
+          failureMessage: 'Contact has unsubscribed from email',
+          attempt: ctx.attempt,
+          maxAttempts: ctx.maxAttempts,
+        });
+        return { type: 'suppressed' };
+      }
+
       const updateResult = await this.campaignRecipientModel
         .updateOne(
           {
@@ -277,16 +292,26 @@ export class EmailService {
 
       try {
         const transporter = this.createTransporter(context.senderAccount);
+        const unsubscribeUrl = this.trackingLinkService.generateUnsubscribeUrl(
+          {
+            campaignId: context.campaign._id.toString(),
+            campaignRecipientId: context.recipient._id.toString(),
+            contactId: context.contact._id.toString(),
+          },
+          context.campaign.trackingBaseUrl,
+        );
         const rendered = this.renderTemplate({
           template: context.template,
           contact: context.contact,
           campaign: { id: context.campaign._id.toString(), name: context.campaign.name },
+          unsubscribeUrl,
         });
         const withTrackingPlaceholders = injectEmailTrackingPlaceholders({
           html: rendered.html,
           text: rendered.text,
           trackOpens: context.campaign.trackOpens,
           trackClicks: context.campaign.trackClicks,
+          unsubscribeUrl,
         });
         const tracked = this.trackingLinkService.applyTrackingToEmailContent({
           html: withTrackingPlaceholders.html,
@@ -297,6 +322,7 @@ export class EmailService {
           campaignRecipientId: context.recipient._id.toString(),
           contactId: context.contact._id.toString(),
           trackingBaseUrl: context.campaign.trackingBaseUrl,
+          unsubscribeUrl,
         });
         const trackingDiagnostics = {
           opensEnabled: context.campaign.trackOpens,
@@ -838,6 +864,7 @@ export class EmailService {
     template: TemplateDocument;
     contact: ContactDocument | null;
     campaign: { id: string; name: string };
+    unsubscribeUrl?: string;
   }): {
     subject: string;
     html: string;
@@ -877,6 +904,10 @@ export class EmailService {
       campaign: {
         id: context.campaign.id,
         name: context.campaign.name,
+      },
+      unsubscribeUrl: context.unsubscribeUrl,
+      contactData: {
+        unsubscribeUrl: context.unsubscribeUrl,
       },
       // Template metadata
       template: {

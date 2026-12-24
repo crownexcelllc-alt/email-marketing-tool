@@ -2,6 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { CampaignRecipient } from '../campaigns/schemas/campaign-recipient.schema';
+import { CampaignRecipientStatus } from '../campaigns/constants/campaign.enums';
+import { Campaign, CampaignDocument } from '../campaigns/schemas/campaign.schema';
+import { Contact } from '../contacts/schemas/contact.schema';
+import { ContactSubscriptionStatus } from '../contacts/constants/contact.enums';
+import { SuppressionService } from '../suppression/suppression.service';
 import { TrackingAggregationService } from './tracking-aggregation.service';
 import { TrackingEventType, TrackingTokenType } from './constants/tracking.enums';
 import { TrackingEvent } from './schemas/tracking-event.schema';
@@ -14,10 +19,15 @@ export class TrackingService {
   constructor(
     @InjectModel(CampaignRecipient.name)
     private readonly campaignRecipientModel: Model<CampaignRecipient>,
+    @InjectModel(Campaign.name)
+    private readonly campaignModel: Model<Campaign>,
+    @InjectModel(Contact.name)
+    private readonly contactModel: Model<Contact>,
     @InjectModel(TrackingEvent.name)
     private readonly trackingEventModel: Model<TrackingEvent>,
     private readonly trackingTokenService: TrackingTokenService,
     private readonly trackingAggregationService: TrackingAggregationService,
+    private readonly suppressionService: SuppressionService,
   ) {}
 
   async handleOpenTracking(input: {
@@ -143,6 +153,98 @@ export class TrackingService {
         reason: 'persist_failed',
       };
     }
+  }
+
+  async handleUnsubscribe(input: { token: string }): Promise<{ status: 'ok' | 'invalid' }> {
+    const resolved = this.trackingTokenService.verifyToken(input.token);
+    if (!resolved || resolved.type !== TrackingTokenType.UNSUBSCRIBE) {
+      return { status: 'invalid' };
+    }
+
+    const campaignId = this.toObjectId(resolved.campaignId);
+    const contactId = this.toObjectId(resolved.contactId);
+    const campaignRecipientId = this.toObjectId(resolved.campaignRecipientId);
+    if (!campaignId || !contactId || !campaignRecipientId) {
+      return { status: 'invalid' };
+    }
+
+    const campaign = await this.campaignModel
+      .findOne({ _id: campaignId })
+      .select('_id workspaceId')
+      .lean<CampaignDocument | null>()
+      .exec();
+    if (!campaign) {
+      return { status: 'invalid' };
+    }
+
+    const contact = await this.contactModel
+      .findOne({ _id: contactId, workspaceId: campaign.workspaceId })
+      .select('_id email subscriptionStatus workspaceId')
+      .exec();
+    if (!contact) {
+      return { status: 'invalid' };
+    }
+
+    try {
+      await this.campaignRecipientModel
+        .updateOne(
+          {
+            _id: campaignRecipientId,
+            campaignId,
+            contactId,
+            status: {
+              $in: [
+                CampaignRecipientStatus.PENDING,
+                CampaignRecipientStatus.QUEUED,
+                CampaignRecipientStatus.SENDING,
+              ],
+            },
+          },
+          {
+            $set: {
+              status: CampaignRecipientStatus.CANCELLED,
+              failureReason: 'Unsubscribed',
+            },
+          },
+        )
+        .exec();
+
+      await this.trackingEventModel.create({
+        campaignId,
+        campaignRecipientId,
+        contactId,
+        eventType: TrackingEventType.UNSUBSCRIBE,
+        metadata: { source: 'email_link' },
+      });
+
+      await this.trackingAggregationService.applyEvent({
+        campaignId,
+        campaignRecipientId,
+        contactId,
+        eventType: TrackingEventType.UNSUBSCRIBE,
+        metadata: {},
+        isUniqueForRecipient: true,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Unsubscribe tracking failed for campaignRecipient=${resolved.campaignRecipientId}: ${(error as Error).message}`,
+      );
+    }
+
+    if (contact.subscriptionStatus !== ContactSubscriptionStatus.UNSUBSCRIBED) {
+      contact.subscriptionStatus = ContactSubscriptionStatus.UNSUBSCRIBED;
+      await contact.save();
+    }
+
+    if (contact.email) {
+      await this.suppressionService.createSystemUnsubscribe(
+        campaign.workspaceId.toString(),
+        contact._id.toString(),
+        contact.email,
+      );
+    }
+
+    return { status: 'ok' };
   }
 
   private async ensureOpenEventFromClick(

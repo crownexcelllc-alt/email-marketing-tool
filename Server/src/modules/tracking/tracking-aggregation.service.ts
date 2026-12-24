@@ -26,7 +26,9 @@ export class TrackingAggregationService {
     const inc: Record<string, number> = {};
     const set: Record<string, unknown> = {};
 
-    if (input.eventType === TrackingEventType.OPEN) {
+    if (input.eventType === TrackingEventType.UNSUBSCRIBE) {
+      // Unsubscribes are stored as tracking activity, not counted as opens or clicks.
+    } else if (input.eventType === TrackingEventType.OPEN) {
       inc['stats.openCount'] = 1;
       if (input.isUniqueForRecipient) {
         inc['stats.uniqueOpenCount'] = 1;

@@ -7,6 +7,39 @@ import { engagementTotals } from '../src/modules/tracking/recipient-engagement';
 import { TrackingLinkService } from '../src/modules/tracking/tracking-link.service';
 import { TrackingTokenService } from '../src/modules/tracking/tracking-token.service';
 
+test('unsubscribe links bypass click wrapping and remain intact', () => {
+  const config = new ConfigService({
+    app: { apiPrefix: 'api', nodeEnv: 'production' },
+    tracking: { baseUrl: 'https://mail.example.org/api/' },
+    security: { trackingTokenSecret: 'test'.repeat(10) },
+  });
+  const links = new TrackingLinkService(new TrackingTokenService(config), config);
+  const unsubscribeUrl = links.generateUnsubscribeUrl({
+    campaignId: 'campaign',
+    campaignRecipientId: 'recipient',
+    contactId: 'contact',
+  });
+  const input = {
+    trackOpens: true,
+    trackClicks: true,
+    html: `<body><a href="${unsubscribeUrl}">Unsubscribe</a></body>`,
+    text: unsubscribeUrl,
+  };
+  const tracked = links.applyTrackingToEmailContent({
+    ...input,
+    ...injectEmailTrackingPlaceholders({ ...input, unsubscribeUrl }),
+    trackingBaseUrl: 'https://mail.example.org',
+    campaignId: 'campaign',
+    campaignRecipientId: 'recipient',
+    contactId: 'contact',
+  });
+  assert.ok(!tracked.html.includes('/tracking/click/'));
+  assert.ok(!tracked.text.includes('{{TRACKED_LINK:'));
+  assert.equal(tracked.html.split(unsubscribeUrl).length - 1, 1);
+  assert.equal(tracked.text.split(unsubscribeUrl).length - 1, 1);
+  assert.ok(tracked.html.includes(`href="${unsubscribeUrl}"`));
+});
+
 test('campaign email links preserve the configured public API path exactly once', () => {
   const config = new ConfigService({
     app: { apiPrefix: 'api', nodeEnv: 'production' },

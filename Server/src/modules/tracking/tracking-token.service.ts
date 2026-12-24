@@ -30,6 +30,8 @@ interface VerifyTrackingTokenResult {
 
 @Injectable()
 export class TrackingTokenService {
+  private static readonly UNSUBSCRIBE_TOKEN_TTL_SECONDS = 10 * 365 * 24 * 60 * 60;
+
   private readonly tokenSecret: string;
   private readonly tokenTtlSeconds: number;
 
@@ -59,6 +61,15 @@ export class TrackingTokenService {
       crid: context.campaignRecipientId,
       ctid: context.contactId,
       u: context.url,
+    });
+  }
+
+  createUnsubscribeToken(context: TrackingTokenContext): string {
+    return this.signPayload({
+      t: TrackingTokenType.UNSUBSCRIBE,
+      cid: context.campaignId,
+      crid: context.campaignRecipientId,
+      ctid: context.contactId,
     });
   }
 
@@ -107,10 +118,14 @@ export class TrackingTokenService {
 
   private signPayload(data: Omit<TrackingTokenPayload, 'iat' | 'exp' | 'n'>): string {
     const now = Math.floor(Date.now() / 1000);
+    const ttlSeconds =
+      data.t === TrackingTokenType.UNSUBSCRIBE
+        ? TrackingTokenService.UNSUBSCRIBE_TOKEN_TTL_SECONDS
+        : this.tokenTtlSeconds;
     const payload: TrackingTokenPayload = {
       ...data,
       iat: now,
-      exp: now + this.tokenTtlSeconds,
+      exp: now + ttlSeconds,
       n: randomBytes(8).toString('hex'),
     };
 
@@ -129,7 +144,11 @@ export class TrackingTokenService {
         Buffer.from(encodedPayload, 'base64url').toString('utf8'),
       ) as TrackingTokenPayload;
 
-      if (parsed.t !== TrackingTokenType.OPEN && parsed.t !== TrackingTokenType.CLICK) {
+      if (
+        parsed.t !== TrackingTokenType.OPEN &&
+        parsed.t !== TrackingTokenType.CLICK &&
+        parsed.t !== TrackingTokenType.UNSUBSCRIBE
+      ) {
         return null;
       }
 

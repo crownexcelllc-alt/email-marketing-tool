@@ -38,9 +38,11 @@ export const injectEmailTrackingPlaceholders = (input: {
   text: string;
   trackOpens: boolean;
   trackClicks: boolean;
+  unsubscribeUrl?: string;
 }): { html: string; text: string } => {
   let html = input.html;
   let text = input.text;
+  const unsubscribeUrl = input.unsubscribeUrl?.trim().toLowerCase();
 
   if (input.trackClicks) {
     html = html.replace(
@@ -56,13 +58,16 @@ export const injectEmailTrackingPlaceholders = (input: {
           return full;
         }
 
+        if (unsubscribeUrl && url.toLowerCase() === unsubscribeUrl) {
+          return full;
+        }
+
         return `href="{{TRACKED_LINK:${url}}}"`;
       },
     );
 
-    text = text.replace(
-      /\bhttps?:\/\/[^\s<>"')\]]+/gi,
-      (url) => `{{TRACKED_LINK:${url}}}`,
+    text = text.replace(/\bhttps?:\/\/[^\s<>"')\]]+/gi, (url) =>
+      unsubscribeUrl && url.toLowerCase() === unsubscribeUrl ? url : `{{TRACKED_LINK:${url}}}`,
     );
   }
 

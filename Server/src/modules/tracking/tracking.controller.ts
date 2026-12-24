@@ -78,6 +78,26 @@ export class TrackingController {
     response.redirect(302, result.redirectUrl);
   }
 
+  @Get('unsubscribe/:token')
+  async unsubscribe(@Param('token') token: string, @Res() response: Response): Promise<void> {
+    let status: 'ok' | 'invalid' = 'invalid';
+    try {
+      status = (await this.trackingService.handleUnsubscribe({ token })).status;
+    } catch (error) {
+      this.logger.warn(`Unsubscribe failed: ${(error as Error).message}`);
+    }
+
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.setHeader('Cache-Control', 'no-store');
+    response
+      .status(200)
+      .send(
+        status === 'ok'
+          ? '<!doctype html><html><head><meta charset="utf-8"><title>Unsubscribed</title></head><body>You have been unsubscribed.</body></html>'
+          : '<!doctype html><html><head><meta charset="utf-8"><title>Unsubscribe</title></head><body>This unsubscribe link is invalid or has expired.</body></html>',
+      );
+  }
+
   private resolveIp(request: Request): string | undefined {
     const forwardedFor = request.headers['x-forwarded-for'];
     if (typeof forwardedFor === 'string' && forwardedFor.trim()) {

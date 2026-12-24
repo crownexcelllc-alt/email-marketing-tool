@@ -231,7 +231,10 @@ export class InboxService {
     const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
     if (visibleSenderIds && visibleSenderIds.length === 0) return [];
 
-    const match: Record<string, unknown> = { workspaceId };
+    const match: Record<string, unknown> = {
+      workspaceId,
+      direction: MessageDirection.INCOMING,
+    };
     if (visibleSenderIds) match.senderAccountId = { $in: visibleSenderIds };
     if (dto.search) {
       const rx = new RegExp(escapeRegExp(dto.search), 'i');
@@ -320,14 +323,15 @@ export class InboxService {
     const workspaceId = this.resolveWorkspaceId(authUser);
     const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
     if (visibleSenderIds && visibleSenderIds.length === 0) {
-      throw new AppException(HttpStatus.NOT_FOUND, 'INBOX_THREAD_NOT_FOUND', 'Conversation not found.');
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'INBOX_THREAD_NOT_FOUND',
+        'Conversation not found.',
+      );
     }
     const filter: Record<string, unknown> = { workspaceId, threadId };
     if (visibleSenderIds) filter.senderAccountId = { $in: visibleSenderIds };
-    const messages = await this.messageModel
-      .find(filter)
-      .sort({ receivedAt: 1 })
-      .exec();
+    const messages = await this.messageModel.find(filter).sort({ receivedAt: 1 }).exec();
 
     if (messages.length === 0) {
       throw new AppException(
@@ -461,7 +465,11 @@ export class InboxService {
     const workspaceId = this.resolveWorkspaceId(authUser);
     const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
     if (visibleSenderIds && !visibleSenderIds.some((id) => id.toString() === dto.senderAccountId)) {
-      throw new AppException(HttpStatus.NOT_FOUND, 'SENDER_ACCOUNT_NOT_FOUND', 'Sender account not found.');
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'SENDER_ACCOUNT_NOT_FOUND',
+        'Sender account not found.',
+      );
     }
 
     const mailbox = await this.senderModel
@@ -543,10 +551,7 @@ export class InboxService {
     const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
     const filter: Record<string, unknown> = { workspaceId, threadId: dto.threadId };
     if (visibleSenderIds) filter.senderAccountId = { $in: visibleSenderIds };
-    const messages = await this.messageModel
-      .find(filter)
-      .sort({ receivedAt: 1 })
-      .exec();
+    const messages = await this.messageModel.find(filter).sort({ receivedAt: 1 }).exec();
 
     if (messages.length === 0) {
       throw new AppException(

@@ -23,6 +23,7 @@ import {
 } from '../../campaigns/campaign-distribution.utils';
 import { CampaignRecipient } from '../../campaigns/schemas/campaign-recipient.schema';
 import { Campaign, CampaignDocument } from '../../campaigns/schemas/campaign.schema';
+import { ContactSubscriptionStatus } from '../../contacts/constants/contact.enums';
 import { Contact } from '../../contacts/schemas/contact.schema';
 import { SegmentType } from '../../segments/constants/segment.enums';
 import { Segment, SegmentFilters } from '../../segments/schemas/segment.schema';
@@ -569,6 +570,7 @@ export class CampaignSchedulerProcessor extends WorkerHost {
       .find({
         workspaceId: campaign.workspaceId,
         _id: { $in: Array.from(contactIdSet).map((id) => this.toObjectId(id)) },
+        subscriptionStatus: { $ne: ContactSubscriptionStatus.UNSUBSCRIBED },
       })
       .select('_id email phone')
       .lean()

@@ -37,6 +37,14 @@ export class TrackingLinkService {
     return this.buildAbsolutePath(`/tracking/open/${encodeURIComponent(token)}`, overrideBaseUrl);
   }
 
+  generateUnsubscribeUrl(context: LinkContext, overrideBaseUrl?: string | null): string {
+    const token = this.tokenService.createUnsubscribeToken(context);
+    return this.buildAbsolutePath(
+      `/tracking/unsubscribe/${encodeURIComponent(token)}`,
+      overrideBaseUrl,
+    );
+  }
+
   generateTrackedLink(
     destinationUrl: string,
     context: LinkContext,
@@ -62,6 +70,7 @@ export class TrackingLinkService {
     campaignRecipientId: string;
     contactId: string;
     trackingBaseUrl?: string | null;
+    unsubscribeUrl?: string;
   }): { html: string; text: string; openPixelUrl?: string } {
     const context: LinkContext = {
       campaignId: input.campaignId,
@@ -87,6 +96,17 @@ export class TrackingLinkService {
       html = html.replace(/{{TRACKING_PIXEL_URL}}/g, openPixelUrl);
     }
 
+    const unsubscribeUrl = input.unsubscribeUrl?.trim();
+    if (unsubscribeUrl) {
+      const footer = this.unsubscribeFooter(unsubscribeUrl);
+      if (!html.toLowerCase().includes(unsubscribeUrl.toLowerCase())) {
+        html = this.appendUnsubscribeFooter(html, footer.html);
+      }
+      if (!text.toLowerCase().includes(unsubscribeUrl.toLowerCase())) {
+        text = text.trim() ? `${text.trimEnd()}\n\n${footer.text}` : footer.text;
+      }
+    }
+
     return {
       html,
       text,
@@ -109,6 +129,27 @@ export class TrackingLinkService {
       // An invalid legacy campaign URL should not prevent a send.
     }
     return this.trackingBaseUrl;
+  }
+
+  private unsubscribeFooter(unsubscribeUrl: string): { html: string; text: string } {
+    return {
+      html: `<p style="margin:16px 0 0;text-align:center;"><a href="${unsubscribeUrl}" style="color:#6b7280;">Unsubscribe</a></p>`,
+      text: `Unsubscribe: ${unsubscribeUrl}`,
+    };
+  }
+
+  private appendUnsubscribeFooter(html: string, footer: string): string {
+    const bodyClose = /<\/body\s*>/i;
+    if (bodyClose.test(html)) {
+      return html.replace(bodyClose, `${footer}</body>`);
+    }
+
+    const htmlClose = /<\/html\s*>/i;
+    if (htmlClose.test(html)) {
+      return html.replace(htmlClose, `${footer}</html>`);
+    }
+
+    return `${html}${footer}`;
   }
 
   private buildAbsolutePath(pathname: string, overrideBaseUrl?: string | null): string {

@@ -4,6 +4,7 @@ import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { Contact, ContactDocument } from '../contacts/schemas/contact.schema';
+import { ContactSubscriptionStatus } from '../contacts/constants/contact.enums';
 import { QueueService } from '../queue/queue.service';
 import { SegmentType } from '../segments/constants/segment.enums';
 import { Segment, SegmentFilters } from '../segments/schemas/segment.schema';
@@ -1410,6 +1411,7 @@ export class CampaignsService {
     const contactFilter: Record<string, unknown> = {
       workspaceId: campaign.workspaceId,
       _id: { $in: audienceContactIds },
+      subscriptionStatus: { $ne: ContactSubscriptionStatus.UNSUBSCRIBED },
     };
     const access = await this.workspacesService.getUserDataAccess(
       campaign.workspaceId.toString(),

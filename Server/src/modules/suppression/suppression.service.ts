@@ -21,6 +21,8 @@ import {
 
 @Injectable()
 export class SuppressionService {
+  private static readonly SYSTEM_USER_ID = new Types.ObjectId('000000000000000000000000');
+
   constructor(
     @InjectModel(Suppression.name)
     private readonly suppressionModel: Model<Suppression>,
@@ -57,6 +59,69 @@ export class SuppressionService {
 
     const saved = await this.saveWithDuplicateHandling(suppression);
     return this.toResponse(saved);
+  }
+
+  async createSystemUnsubscribe(
+    workspaceId: string,
+    contactId: string,
+    address: string,
+  ): Promise<void> {
+    const workspaceObjectId = this.toObjectId(workspaceId, 'INVALID_WORKSPACE_ID');
+    const contactObjectId = this.toObjectId(contactId, 'INVALID_CONTACT_ID');
+    const normalizedAddress = (address ?? '').trim().toLowerCase();
+
+    if (!normalizedAddress) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'SUPPRESSION_ADDRESS_REQUIRED',
+        'Address is required for email suppression',
+      );
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedAddress)) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_EMAIL_ADDRESS',
+        'Invalid email address for email suppression',
+      );
+    }
+
+    const existing = await this.suppressionModel
+      .findOne({
+        workspaceId: workspaceObjectId,
+        channel: SuppressionChannel.EMAIL,
+        $or: [{ contactId: contactObjectId }, { addressNormalized: normalizedAddress }],
+      })
+      .exec();
+
+    if (existing) {
+      return;
+    }
+
+    const suppression = new this.suppressionModel({
+      workspaceId: workspaceObjectId,
+      contactId: contactObjectId,
+      channel: SuppressionChannel.EMAIL,
+      address: normalizedAddress,
+      addressNormalized: normalizedAddress,
+      reason: SuppressionReason.UNSUBSCRIBED,
+      source: SuppressionSource.SYSTEM,
+      createdBy: SuppressionService.SYSTEM_USER_ID,
+    });
+
+    try {
+      await suppression.save();
+    } catch (error: unknown) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        (error as { code?: number }).code === 11000
+      ) {
+        return;
+      }
+      throw error;
+    }
   }
 
   async findAll(query: ListSuppressionDto, authUser: AuthUser): Promise<SuppressionResponse[]> {
