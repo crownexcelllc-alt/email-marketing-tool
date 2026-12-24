@@ -1,7 +1,11 @@
-const HTML_CONTENT_PATTERN = /<!doctype\s+html|<html[\s>]|<(?:body|head|style|table|div|p|h[1-6])[\s>]/i;
+const HTML_DOCUMENT_PATTERN = /<!doctype\s+html[\s>]|<html[\s>]/i;
+const HTML_STRUCTURE_PATTERN =
+  /<(?:head|body|style|table|div|p|h[1-6])\s*(?:[\s>][^>]*>)\s*<\/(?:head|body|style|table|div|p|h[1-6])>/i;
 
 export function isHtmlContent(value: string | null | undefined): boolean {
-  return Boolean(value && HTML_CONTENT_PATTERN.test(value.trim()));
+  const content = value?.trim();
+  if (!content) return false;
+  return HTML_DOCUMENT_PATTERN.test(content) || HTML_STRUCTURE_PATTERN.test(content);
 }
 
 export function htmlToPlainText(value: string): string {
@@ -24,6 +28,5 @@ export function htmlToPlainText(value: string): string {
 }
 
 export function normalizeInboxText(value: string | null | undefined): string {
-  const text = value ?? '';
-  return isHtmlContent(text) ? htmlToPlainText(text) : text;
+  return value ?? '';
 }

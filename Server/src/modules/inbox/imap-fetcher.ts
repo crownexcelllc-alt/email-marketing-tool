@@ -11,6 +11,7 @@ export interface FetchedReply {
   toAddress: string;
   subject: string;
   text: string;
+  html: string | null;
   date: Date;
 }
 
@@ -69,6 +70,7 @@ export async function fetchReplies(options: FetchRepliesOptions): Promise<Fetche
           toAddress: (to?.address ?? '').toLowerCase(),
           subject: parsed.subject ?? '',
           text: (parsed.text ?? '').trim(),
+          html: parsed.html || null,
           date: rawDate ? new Date(rawDate) : new Date(),
         });
       }

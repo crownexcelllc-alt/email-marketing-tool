@@ -77,6 +77,14 @@ const DRAFTS_KEY = 'inbox:drafts';
 const FOLDERS_KEY = 'inbox:folders';
 const ASSIGN_KEY = 'inbox:folderAssign';
 
+function toPreviewDocument(html: string): string {
+  if (/<html[\s>]/i.test(html)) {
+    return html;
+  }
+
+  return `<!doctype html><html><head><meta charset="utf-8" /><style>body{margin:0;padding:0;}</style></head><body>${html}</body></html>`;
+}
+
 function uid(): string {
   try {
     return crypto.randomUUID();
@@ -1363,7 +1371,7 @@ export default function InboxPage() {
                               <div className="overflow-hidden rounded-lg border border-gray-100 bg-white">
                                 <iframe
                                   title={`Email content from ${who}`}
-                                  srcDoc={msg.html}
+                                  srcDoc={toPreviewDocument(msg.html)}
                                   sandbox=""
                                   referrerPolicy="no-referrer"
                                   className="h-[520px] w-full bg-white"

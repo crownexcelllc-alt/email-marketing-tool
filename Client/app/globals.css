@@ -153,6 +153,26 @@ body {
   --tw-gradient-stops: #f3f4f6, #f3f4f6 !important;
 }
 
+/* Dashboard navigation: explicit active state survives legacy light-mode normalization. */
+.dashboard-nav-active,
+.dashboard-nav-active:hover {
+  background-color: #27272a !important;
+  color: #fafafa !important;
+}
+
+.dashboard-nav-active[data-active='true'] svg {
+  color: #fafafa !important;
+}
+
+.dashboard-nav-active[data-active='true']:focus-visible {
+  outline: 2px solid #fafafa;
+  outline-offset: 2px;
+}
+
+.dashboard-nav-active[data-active='true']:hover {
+  background-color: #3f3f46 !important;
+}
+
 /* Sleek Premium Custom Scrollbars */
 ::-webkit-scrollbar {
   width: 8px;

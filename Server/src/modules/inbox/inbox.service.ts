@@ -27,7 +27,7 @@ import { ListThreadsDto } from './dto/list-threads.dto';
 import { ReplyDto } from './dto/reply.dto';
 import { SuggestReplyDto } from './dto/suggest-reply.dto';
 import { fetchReplies } from './imap-fetcher';
-import { normalizeInboxText } from './inbox-content.utils';
+import { isHtmlContent, normalizeInboxText } from './inbox-content.utils';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 import { InboxMessage, InboxMessageDocument } from './schemas/inbox-message.schema';
@@ -173,6 +173,7 @@ export class InboxService {
       toAddress: string;
       subject: string;
       text: string;
+      html: string | null;
       date: Date;
     },
   ): Promise<boolean> {
@@ -208,8 +209,9 @@ export class InboxService {
         fromName: reply.fromName,
         toAddress: reply.toAddress,
         subject: reply.subject,
-        textBody: reply.text,
-        snippet: this.makeSnippet(reply.text),
+        textBody: normalizeInboxText(reply.text),
+        htmlBody: reply.html && isHtmlContent(reply.html) ? reply.html : null,
+        snippet: this.makeSnippet(normalizeInboxText(reply.text)),
         receivedAt: reply.date,
         read: false,
         contactId: contact?._id ?? null,
@@ -579,8 +581,13 @@ export class InboxService {
 
   private toView(message: InboxMessageDocument): InboxMessageView {
     const rawText = message.textBody ?? '';
-    const html = message.htmlBody || (normalizeInboxText(rawText) !== rawText ? rawText : null);
     const text = normalizeInboxText(rawText);
+    const html =
+      message.htmlBody && isHtmlContent(message.htmlBody)
+        ? message.htmlBody
+        : isHtmlContent(rawText)
+          ? rawText
+          : null;
 
     return {
       id: String(message._id),
