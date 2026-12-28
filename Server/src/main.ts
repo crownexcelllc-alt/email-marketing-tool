@@ -1,4 +1,4 @@
-﻿import 'dotenv/config';
+import 'dotenv/config';
 import 'reflect-metadata';
 import { Logger, RequestMethod, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -13,6 +13,15 @@ import { GlobalExceptionFilter } from './common/filters/global-exception.filter'
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 
 async function bootstrap(): Promise<void> {
+  // Last-resort guards: log background failures (e.g. IMAP socket errors)
+  // instead of letting an uncaught event take the whole API process down.
+  process.on('uncaughtException', (error) => {
+    logger.error(`Uncaught exception: ${error?.stack ?? error}`);
+  });
+  process.on('unhandledRejection', (reason) => {
+    logger.error(`Unhandled rejection: ${reason instanceof Error ? reason.stack : String(reason)}`);
+  });
+
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   app.enableShutdownHooks();
   const configService = app.get(ConfigService);

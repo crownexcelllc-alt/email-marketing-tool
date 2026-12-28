@@ -40,6 +40,9 @@ export async function fetchReplies(options: FetchRepliesOptions): Promise<Fetche
     greetingTimeout: options.timeoutMs,
     socketTimeout: options.timeoutMs,
   });
+  // ImapFlow emits 'error' asynchronously (e.g. ETIMEDOUT on an idle socket);
+  // without a listener Node treats it as uncaught and kills the process.
+  client.on('error', () => undefined);
 
   await client.connect();
   try {

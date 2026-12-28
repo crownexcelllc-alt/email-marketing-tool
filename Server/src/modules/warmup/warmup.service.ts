@@ -833,13 +833,19 @@ export class WarmupService {
       );
     }
     const pass = this.secretsService.decrypt(encrypted);
-    return new ImapFlow({
+    const client = new ImapFlow({
       host: sender.imap.imapHost,
       port: sender.imap.imapPort,
       secure: sender.imap.imapSecure,
       auth: { user: sender.imap.imapUser, pass },
       logger: false,
+      greetingTimeout: 15000,
+      socketTimeout: 20000,
     });
+    // ImapFlow emits 'error' asynchronously (e.g. ETIMEDOUT on an idle socket);
+    // without a listener Node treats it as uncaught and kills the process.
+    client.on('error', () => undefined);
+    return client;
   }
 
   private pickSpamFolder(boxes: Array<{ path: string; specialUse?: string }>): string | null {
