@@ -188,7 +188,9 @@ export default function ImportPreviewPage() {
           isImporting={isImporting}
           categories={categories}
           onCreateCategory={handleCreateCategory}
-          onStartImport={(category, importName) => void handleStartImport(category, importName)}
+          onStartImport={(category, importName, onlyWithEmail) =>
+            void handleStartImport(category, importName, onlyWithEmail)
+          }
           onCancel={handleCancel}
         />
       </div>
