@@ -169,6 +169,15 @@ export function CampaignHistoryDetailsPanel({
   };
 
   const renderStatusBadge = (item: CampaignRecipientDetail) => {
+    // Inside the Opened tab, show "Opened" even for people who also clicked;
+    // inside the Clicked tab, show "Clicked" (they always opened first).
+    if (filter === 'opened' && item.openedAt) {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 px-2 py-1 text-xs font-medium text-blue-400 animate-fade-in">
+          <Eye className="h-3.5 w-3.5" /> Opened
+        </span>
+      );
+    }
     if (item.clickedAt) {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-400 animate-fade-in">
@@ -232,6 +241,14 @@ export function CampaignHistoryDetailsPanel({
   };
 
   const renderActivityTime = (item: CampaignRecipientDetail) => {
+    if (filter === 'opened' && item.openedAt) {
+      return (
+        <div className="text-xs text-zinc-350">
+          <div className="font-semibold text-blue-400">Opened at:</div>
+          <div>{formatDateTime(item.openedAt)}</div>
+        </div>
+      );
+    }
     if (item.clickedAt) {
       return (
         <div className="text-xs text-zinc-350">
