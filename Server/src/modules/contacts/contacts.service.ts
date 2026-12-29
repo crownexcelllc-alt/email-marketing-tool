@@ -348,7 +348,11 @@ export class ContactsService {
 
   async getCategorySummary(authUser: AuthUser): Promise<ContactCategorySummaryResponse> {
     const workspaceId = await this.resolveWorkspaceId(authUser);
-    const contactFilter = await this.contactFilter(workspaceId, authUser);
+    // Mirror the contacts-list base filter (email-only) so the category counts
+    // match what the table actually shows for the same category.
+    const contactFilter = await this.contactFilter(workspaceId, authUser, {
+      email: { $ne: null, $exists: true, $not: /^\s*$/ },
+    });
 
     const [total, categoryGroups] = await Promise.all([
       this.contactModel.countDocuments(contactFilter).exec(),
