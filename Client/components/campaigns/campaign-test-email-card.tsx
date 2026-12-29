@@ -118,8 +118,8 @@ export function CampaignTestEmailCard({
           {senderLabel ? <p>Sent from: {senderLabel}</p> : null}
           <p>
             {sampleContact
-              ? `Merge tags like {{firstName}} use ${contactLabel(sampleContact)}'s details. Subject starts with [TEST].`
-              : 'Merge tags like {{firstName}} will be blank in the test. Subject starts with [TEST].'}
+              ? `Merge tags like {{firstName}} use ${contactLabel(sampleContact)}'s details.`
+              : 'Merge tags like {{firstName}} will be blank in the test.'}
           </p>
           {lastSentTo ? (
             <p className="text-emerald-600">Sent to {lastSentTo} — check your inbox (and spam).</p>
