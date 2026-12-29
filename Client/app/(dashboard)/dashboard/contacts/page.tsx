@@ -135,6 +135,7 @@ export default function ContactsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<ContactsFilterState>(DEFAULT_FILTERS);
+  const [searchInput, setSearchInput] = useState('');
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
@@ -280,6 +281,16 @@ export default function ContactsPage() {
     setPagination((prev) => ({ ...prev, page: 1 }));
   }, [filters]);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setFilters((prev) =>
+        prev.search === searchInput.trim() ? prev : { ...prev, search: searchInput.trim() },
+      );
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
   const loadContacts = useCallback(async () => {
     setIsLoading(true);
 
@@ -338,6 +349,7 @@ export default function ContactsPage() {
 
   const handleResetFilters = () => {
     setFilters(DEFAULT_FILTERS);
+    setSearchInput('');
   };
 
   const handleToggleColumnVisibility = (columnId: string, checked: boolean | 'indeterminate') => {
@@ -398,6 +410,35 @@ export default function ContactsPage() {
       throw error;
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleToggleSubscription = async (contact: Contact, enabled: boolean) => {
+    try {
+      await updateContact(contact.id, {
+        fullName: contact.fullName ?? '',
+        email: contact.email ?? '',
+        phone: contact.phone ?? '',
+        telephone: String(contact.customFields?.telephone ?? ''),
+        mobile: String(contact.customFields?.mobile ?? contact.phone ?? ''),
+        additionalNumber: String(contact.customFields?.additionalNumber ?? ''),
+        company: contact.company ?? '',
+        country: String(contact.customFields?.country ?? ''),
+        city: String(contact.customFields?.city ?? ''),
+        designation: String(contact.customFields?.designation ?? ''),
+        department: String(contact.customFields?.department ?? ''),
+        leadSource: String(contact.customFields?.leadSource ?? ''),
+        category: contact.category ?? '',
+        labels: contact.labels ?? [],
+        notes: contact.notes ?? '',
+        subscriptionStatus: enabled ? 'subscribed' : 'unsubscribed',
+        customFields: contact.customFields ?? {},
+      });
+
+      toast.success(enabled ? 'Subscription enabled.' : 'Subscription disabled.');
+      await loadContacts();
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
     }
   };
 
@@ -647,9 +688,19 @@ export default function ContactsPage() {
         <CardHeader className="space-y-4">
           <CardTitle className="text-base">Filters</CardTitle>
           <ContactsFilters
-            filters={filters}
+            filters={{ ...filters, search: searchInput }}
             categoryOptions={categoryOptions}
-            onChange={handleFilterChange}
+            onChange={(patch) => {
+              if ('search' in patch) {
+                setSearchInput(patch.search ?? '');
+              }
+
+              const rest = { ...patch };
+              delete rest.search;
+              if (Object.keys(rest).length > 0) {
+                handleFilterChange(rest);
+              }
+            }}
             onReset={handleResetFilters}
           />
 
@@ -760,6 +811,7 @@ export default function ContactsPage() {
             onToggleSelect={handleToggleSelect}
             onEdit={openEdit}
             onDelete={handleDelete}
+            onToggleSubscription={canEditContacts ? handleToggleSubscription : undefined}
           />
 
           <div className="flex flex-col gap-3 border-t border-zinc-800 pt-4 sm:flex-row sm:items-center sm:justify-between">

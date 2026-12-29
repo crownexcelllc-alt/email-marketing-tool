@@ -1,4 +1,5 @@
 import { apiRequest } from '@/lib/api/fetcher';
+import { cleanPayload } from '@/lib/api/contact-form-payload';
 import { normalizeContact } from '@/lib/api/contacts-internal';
 import { BACKEND_MAX_PAGE_LIMIT, clampPageLimit, fetchAllPages } from '@/lib/api/pagination';
 import type {
@@ -10,13 +11,6 @@ import type {
   ContactsPagination,
 } from '@/lib/types/contact';
 import type { ContactFormValues } from '@/lib/validators/contact';
-
-const VALID_SUBSCRIPTION_STATUSES = new Set([
-  'subscribed',
-  'pending',
-  'unsubscribed',
-  'suppressed',
-]);
 
 function getRecord(input: unknown): Record<string, unknown> | null {
   if (input !== null && typeof input === 'object' && !Array.isArray(input)) {
@@ -64,72 +58,6 @@ function parsePagination(record: Record<string, unknown>, fallbackLimit: number)
     total: getNumber(paginationRecord ?? {}, ['total']) ?? 0,
     totalPages: getNumber(paginationRecord ?? {}, ['totalPages']) ?? 1,
   };
-}
-
-function cleanPayload(values: ContactFormValues): Record<string, unknown> {
-  const normalizedSubscriptionStatus =
-    values.subscriptionStatus && VALID_SUBSCRIPTION_STATUSES.has(values.subscriptionStatus)
-      ? values.subscriptionStatus
-      : 'subscribed';
-
-  const normalizedCategory = values.category?.trim() || undefined;
-
-  const normalizedLabels = Array.from(
-    new Set(
-      (values.labels ?? [])
-        .map((value) => value.trim())
-        .filter((value) => value.length > 0),
-    ),
-  );
-
-  const resolvePrimaryPhone = () => {
-    const candidates = [values.mobile, values.telephone, values.additionalNumber, values.phone];
-    for (const candidate of candidates) {
-      const normalized = candidate?.trim();
-      if (normalized) {
-        return normalized;
-      }
-    }
-
-    return undefined;
-  };
-
-  const mergedCustomFields: Record<string, unknown> = {
-    ...(values.customFields ?? {}),
-  };
-
-  const csvCustomFieldMap: Array<[string, string | undefined]> = [
-    ['country', values.country?.trim()],
-    ['city', values.city?.trim()],
-    ['telephone', values.telephone?.trim()],
-    ['mobile', values.mobile?.trim()],
-    ['additionalNumber', values.additionalNumber?.trim()],
-    ['designation', values.designation?.trim()],
-    ['department', values.department?.trim()],
-    ['leadSource', values.leadSource?.trim()],
-  ];
-
-  for (const [key, fieldValue] of csvCustomFieldMap) {
-    if (fieldValue) {
-      mergedCustomFields[key] = fieldValue;
-    } else if (key in mergedCustomFields) {
-      delete mergedCustomFields[key];
-    }
-  }
-
-  const payload: Record<string, unknown> = {
-    fullName: values.fullName?.trim() || undefined,
-    email: values.email?.trim() || undefined,
-    phone: resolvePrimaryPhone(),
-    company: values.company?.trim() || undefined,
-    category: normalizedCategory,
-    labels: normalizedLabels,
-    customFields: Object.keys(mergedCustomFields).length ? mergedCustomFields : undefined,
-    notes: values.notes?.trim() || undefined,
-    subscriptionStatus: normalizedSubscriptionStatus,
-  };
-
-  return payload;
 }
 
 export async function getContacts(filters: ContactFilters = {}): Promise<ContactsListResult> {

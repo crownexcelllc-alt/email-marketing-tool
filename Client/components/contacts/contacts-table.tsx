@@ -1,4 +1,5 @@
 import { Edit3, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -60,6 +61,7 @@ interface ContactsTableProps {
   onToggleSelect: (contactId: string, checked: boolean) => void;
   onEdit: (contact: Contact) => void;
   onDelete: (contact: Contact) => void;
+  onToggleSubscription?: (contact: Contact, enabled: boolean) => void | Promise<void>;
 }
 
 function LoadingRows({ columnCount }: { columnCount: number }) {
@@ -106,7 +108,9 @@ export function ContactsTable({
   onToggleSelect,
   onEdit,
   onDelete,
+  onToggleSubscription,
 }: ContactsTableProps) {
+  const [subscriptionPendingId, setSubscriptionPendingId] = useState<string | null>(null);
   const isAllSelected = contacts.length > 0 && selectedIds.length === contacts.length;
   const visibleColumns = columns.filter((column) => visibleColumnIds.includes(column.id));
   const tableColumnCount = visibleColumns.length + (readOnly ? 0 : 2);
@@ -202,7 +206,45 @@ export function ContactsTable({
                   case 'status':
                     return (
                       <TableCell key={column.id}>
-                        <SubscriptionStatusBadge value={contact.subscriptionStatus} />
+                        <div className="flex items-center gap-2">
+                          <SubscriptionStatusBadge value={contact.subscriptionStatus} />
+                          {!readOnly && onToggleSubscription ? (
+                            <label
+                              className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-500"
+                              title={
+                                contact.subscriptionStatus === 'unsubscribed' ||
+                                contact.subscriptionStatus === 'suppressed'
+                                  ? 'Subscription disabled. Click to enable.'
+                                  : 'Subscription enabled. Click to disable.'
+                              }
+                            >
+                              <input
+                                type="checkbox"
+                                className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900"
+                                disabled={subscriptionPendingId === contact.id}
+                                checked={
+                                  contact.subscriptionStatus !== 'unsubscribed' &&
+                                  contact.subscriptionStatus !== 'suppressed'
+                                }
+                                onChange={async (event) => {
+                                  const enabled = event.target.checked;
+                                  setSubscriptionPendingId(contact.id);
+                                  try {
+                                    await onToggleSubscription(contact, enabled);
+                                  } finally {
+                                    setSubscriptionPendingId(null);
+                                  }
+                                }}
+                              />
+                              {subscriptionPendingId === contact.id
+                                ? '...'
+                                : contact.subscriptionStatus === 'unsubscribed' ||
+                                    contact.subscriptionStatus === 'suppressed'
+                                  ? 'Disabled'
+                                  : 'Enabled'}
+                            </label>
+                          ) : null}
+                        </div>
                       </TableCell>
                     );
                   case 'category':
@@ -291,4 +333,3 @@ export function ContactsTable({
     </Table>
   );
 }
-

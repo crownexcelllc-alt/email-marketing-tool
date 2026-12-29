@@ -157,6 +157,7 @@ export class ContactsImportService {
     const designation = this.readValue(normalizedRecord, ['designation', 'desigination']);
     const department = this.readValue(normalizedRecord, ['department']);
     const leadSource = this.readValue(normalizedRecord, ['source']);
+    const company = this.readValue(normalizedRecord, ['company', 'organization', 'org', 'business']);
 
     return {
       rowNumber,
@@ -176,7 +177,7 @@ export class ContactsImportService {
         telephone ??
         additionalNumber ??
         this.readValue(normalizedRecord, ['phonenumber', 'phone_number']),
-      company: this.readValue(normalizedRecord, ['company', 'organization', 'org', 'business']),
+      company,
       category: parsedCategory?.[0],
       labels: parsedLabels,
       customFields: this.buildCustomFields({
@@ -195,6 +196,7 @@ export class ContactsImportService {
         designation,
         department,
         leadSource,
+        company,
       }),
       notes: this.readValue(normalizedRecord, ['notes']),
       source: this.parseSource(this.readValue(normalizedRecord, ['source']), defaultSource),
@@ -211,6 +213,7 @@ export class ContactsImportService {
     designation?: string;
     department?: string;
     leadSource?: string;
+    company?: string;
   }): Record<string, unknown> | undefined {
     const customFields: Record<string, unknown> = {
       ...(input.parsedJsonCustomFields ?? {}),
@@ -239,6 +242,9 @@ export class ContactsImportService {
     }
     if (input.leadSource) {
       customFields.leadSource = input.leadSource;
+    }
+    if (input.company) {
+      customFields.company = input.company;
     }
 
     return Object.keys(customFields).length ? customFields : undefined;

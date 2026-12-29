@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Edit3, Trash2 } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -32,7 +32,7 @@ function toPreviewDocument(html: string): string {
     return html;
   }
 
-  return `<!doctype html><html><head><meta charset="utf-8" /><style>body{margin:0;padding:0;}</style></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8" /><style>html,body{margin:0;padding:0;background:#ffffff;}</style></head><body>${html}</body></html>`;
 }
 
 export default function TemplateDetailsPage() {
@@ -45,6 +45,8 @@ export default function TemplateDetailsPage() {
   const [template, setTemplate] = useState<MarketingTemplate | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [iframeHeight, setIframeHeight] = useState(960);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -107,6 +109,23 @@ export default function TemplateDetailsPage() {
     }
   };
 
+  const handleResizeIframe = () => {
+    const iframe = iframeRef.current;
+    if (!iframe) {
+      return;
+    }
+
+    const doc = iframe.contentDocument;
+    if (!doc) {
+      return;
+    }
+
+    const bodyHeight = doc.body?.scrollHeight ?? 0;
+    const htmlHeight = doc.documentElement?.scrollHeight ?? 0;
+    const height = Math.max(bodyHeight, htmlHeight, 960);
+    setIframeHeight(height + 12);
+  };
+
   return (
     <section className="flex h-full min-h-0 flex-col bg-zinc-100 text-zinc-900">
       <div className="sticky top-0 z-20 border-b border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur md:px-6">
@@ -148,7 +167,7 @@ export default function TemplateDetailsPage() {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {isLoading ? (
           <div className="h-full w-full p-4 md:p-6">
             <Skeleton className="h-full w-full rounded-lg" />
@@ -161,10 +180,13 @@ export default function TemplateDetailsPage() {
           </div>
         ) : template ? (
           <iframe
+            ref={iframeRef}
             title={`${template.name} preview`}
-            className="block h-full w-full border-0 bg-white"
+            className="block w-full border-0 bg-white"
+            style={{ height: `${iframeHeight}px` }}
             sandbox=""
             srcDoc={toPreviewDocument(template.body)}
+            onLoad={handleResizeIframe}
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center p-6">

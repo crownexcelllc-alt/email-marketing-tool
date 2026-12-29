@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { normalizeSubscriptionStatus } from '@/lib/api/contact-form-payload';
 import type { Contact } from '@/lib/types/contact';
 import { contactFormSchema, type ContactFormValues } from '@/lib/validators/contact';
 
@@ -24,21 +25,6 @@ interface ContactFormDialogProps {
   categoryOptions?: string[];
   isSubmitting?: boolean;
   onSubmit: (values: ContactFormValues) => Promise<void>;
-}
-
-const VALID_SUBSCRIPTION_STATUSES = new Set([
-  'subscribed',
-  'pending',
-  'unsubscribed',
-  'suppressed',
-]);
-
-function normalizeSubscriptionStatus(value: string | undefined): string {
-  if (value && VALID_SUBSCRIPTION_STATUSES.has(value)) {
-    return value;
-  }
-
-  return 'subscribed';
 }
 
 function getCustomFieldString(contact: Contact | null | undefined, key: string): string {
@@ -54,7 +40,7 @@ function getDefaultValues(contact?: Contact | null): ContactFormValues {
     telephone: getCustomFieldString(contact, 'telephone'),
     mobile: getCustomFieldString(contact, 'mobile') || contact?.phone || '',
     additionalNumber: getCustomFieldString(contact, 'additionalNumber'),
-    company: contact?.company ?? '',
+    company: contact?.company || getCustomFieldString(contact, 'company'),
     country: getCustomFieldString(contact, 'country'),
     city: getCustomFieldString(contact, 'city'),
     designation: getCustomFieldString(contact, 'designation'),
@@ -104,6 +90,11 @@ export function ContactFormDialog({
     control: form.control,
     name: 'labels',
   }) ?? [];
+
+  const subscriptionStatus = useWatch({
+    control: form.control,
+    name: 'subscriptionStatus',
+  });
 
   useEffect(() => {
     form.reset(getDefaultValues(contact));
@@ -256,6 +247,28 @@ export function ContactFormDialog({
                 <option value="unsubscribed">Unsubscribed</option>
                 <option value="suppressed">Suppressed</option>
               </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="subscriptionEnabled">Subscription</Label>
+              <label className="flex h-10 items-center gap-2 text-sm text-zinc-300">
+                <input
+                  id="subscriptionEnabled"
+                  type="checkbox"
+                  className="h-4 w-4 rounded border-zinc-700 bg-zinc-900"
+                  checked={subscriptionStatus !== 'unsubscribed' && subscriptionStatus !== 'suppressed'}
+                  onChange={(event) => {
+                    form.setValue(
+                      'subscriptionStatus',
+                      event.target.checked ? 'subscribed' : 'unsubscribed',
+                      { shouldDirty: true, shouldValidate: false },
+                    );
+                  }}
+                />
+                {subscriptionStatus === 'unsubscribed' || subscriptionStatus === 'suppressed'
+                  ? 'Disabled (unsubscribed)'
+                  : 'Enabled (subscribed)'}
+              </label>
             </div>
 
             <div className="space-y-2">
