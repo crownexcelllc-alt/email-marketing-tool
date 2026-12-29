@@ -29,6 +29,7 @@ import {
 } from '@/components/campaigns/campaign-sending-profile';
 import { CampaignTestEmailCard } from '@/components/campaigns/campaign-test-email-card';
 import { CampaignHistoryDetailsPanel } from '@/components/campaigns/campaign-history-details-dialog';
+import { EmailTemplateBuilder } from '@/components/templates/email-template-builder';
 import {
   createCampaign,
   deleteCampaign,
@@ -39,6 +40,7 @@ import {
   startCampaign,
   updateCampaign,
 } from '@/lib/api/campaigns';
+import { createTemplate } from '@/lib/api/templates';
 import { bulkAddLabelToContacts, updateContact } from '@/lib/api/contacts';
 import { getAllContacts, getContactCategorySummary } from '@/lib/api/contacts';
 import type { ContactCategorySummaryItem } from '@/lib/types/contact';
@@ -322,6 +324,9 @@ function WorkspaceCampaignBuilder({
   const [pausingCampaignId, setPausingCampaignId] = useState<string | null>(null);
   const [resumingCampaignId, setResumingCampaignId] = useState<string | null>(null);
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
+  const [messageMode, setMessageMode] = useState<'template' | 'custom'>('template');
+  const [customMessage, setCustomMessage] = useState('');
+  const [isCreatingCustomTemplate, setIsCreatingCustomTemplate] = useState(false);
 
   const [pendingDraft, setPendingDraft] = useState<CampaignDraft | null>(null);
   const [isReadyToSave, setIsReadyToSave] = useState(false);
@@ -842,6 +847,39 @@ function WorkspaceCampaignBuilder({
     try {
       let resolvedContactIds = values.contactIds;
 
+      // Custom-message mode: turn the written message into a personal template
+      // and use it for this campaign.
+      let effectiveTemplateId = values.templateId;
+      if (messageMode === 'custom') {
+        if (!customMessage.trim()) {
+          toast.error('Write a message or pick a template first.');
+          setIsLaunching(false);
+          setIsReadyToSave(true);
+          return;
+        }
+        setIsCreatingCustomTemplate(true);
+        try {
+          const created = await createTemplate({
+            name: `${values.name.trim() || 'Custom Message'} — custom`,
+            type: 'email',
+            subject: values.name.trim() || 'Custom Message',
+            body: customMessage,
+            category: 'general',
+            editorType: 'html',
+            status: 'active',
+          });
+          effectiveTemplateId = created.id;
+        } catch (error: unknown) {
+          toast.error(getErrorMessage(error));
+          setIsCreatingCustomTemplate(false);
+          setIsLaunching(false);
+          setIsReadyToSave(true);
+          return;
+        } finally {
+          setIsCreatingCustomTemplate(false);
+        }
+      }
+
       // If targeting by category/city/country, resolve all matching contact IDs first
       if (values.targetMode === 'category' && values.categoryName) {
         const categoryContacts = await getAllContacts({ category: values.categoryName });
@@ -890,6 +928,7 @@ function WorkspaceCampaignBuilder({
       delete campaignValues.createdById;
       const payload = {
         ...campaignValues,
+        templateId: effectiveTemplateId,
         contactIds: resolvedContactIds,
         // Normalize: backend only understands 'segment' | 'contacts'
         targetMode:
@@ -1455,85 +1494,113 @@ function WorkspaceCampaignBuilder({
     if (currentStep === 4) {
       return (
         <div className="space-y-4">
-          <p className="text-sm text-zinc-400">Pick the template used for message rendering.</p>
-          {isLoadingOptions ? (
-            <p className="text-sm text-zinc-500">Loading templates...</p>
-          ) : templates.length === 0 ? (
-            <p className="text-sm text-zinc-500">No templates found for this channel.</p>
-          ) : (
-            <div className="max-h-[32rem] overflow-y-auto rounded-md border border-zinc-800 p-2">
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {templates.map((template) => (
-                <button
-                  key={template.id}
-                  type="button"
-                  className={`overflow-hidden rounded-xl border p-3 text-left transition ${
-                    watchedTemplateId === template.id
-                      ? 'border-emerald-400 bg-zinc-800 ring-1 ring-emerald-400/40'
-                      : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700'
-                  }`}
-                  onClick={() =>
-                    form.setValue('templateId', template.id, {
-                      shouldDirty: true,
-                      shouldTouch: true,
-                      shouldValidate: true,
-                    })
-                  }
-                >
-                  <div className="mb-2 flex items-start justify-between gap-2">
-                    <div className="flex flex-col gap-1 min-w-0">
-                      <p className="line-clamp-1 text-xs font-medium text-zinc-200">{template.name}</p>
-                      <div className="flex flex-wrap gap-1">
-                        {template.isCopy ? (
-                          <Badge variant="warning" className="text-[10px] px-1.5 py-0 font-semibold uppercase tracking-wider">
-                            Copy {template.copyNumber ?? 1}
-                          </Badge>
-                        ) : (
-                          <Badge variant="success" className="text-[10px] px-1.5 py-0 font-semibold uppercase tracking-wider">
-                            Original
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                    <span
-                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+          {/* Message mode toggle */}
+          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-1">
+            {(['template', 'custom'] as const).map((mode) => (
+              <Button
+                key={mode}
+                type="button"
+                size="sm"
+                variant={messageMode === mode ? 'default' : 'ghost'}
+                className={messageMode === mode ? '' : 'text-zinc-400 hover:text-zinc-100'}
+                onClick={() => setMessageMode(mode)}
+              >
+                {mode === 'template' ? 'Use a Template' : 'Write Custom Message'}
+              </Button>
+            ))}
+          </div>
+
+          {messageMode === 'template' ? (
+            <>
+              <p className="text-sm text-zinc-400">Pick the template used for message rendering.</p>
+              {isLoadingOptions ? (
+                <p className="text-sm text-zinc-500">Loading templates...</p>
+              ) : templates.length === 0 ? (
+                <p className="text-sm text-zinc-500">No templates found for this channel.</p>
+              ) : (
+                <div className="max-h-[32rem] overflow-y-auto rounded-md border border-zinc-800 p-2">
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {templates.map((template) => (
+                    <button
+                      key={template.id}
+                      type="button"
+                      className={`overflow-hidden rounded-xl border p-3 text-left transition ${
                         watchedTemplateId === template.id
-                          ? 'border-emerald-400 bg-emerald-400/20'
-                          : 'border-zinc-500 bg-transparent'
+                          ? 'border-emerald-400 bg-zinc-800 ring-1 ring-emerald-400/40'
+                          : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700'
                       }`}
-                      aria-hidden="true"
+                      onClick={() =>
+                        form.setValue('templateId', template.id, {
+                          shouldDirty: true,
+                          shouldTouch: true,
+                          shouldValidate: true,
+                        })
+                      }
                     >
-                      <span
-                        className={`h-2.5 w-2.5 rounded-full ${
-                          watchedTemplateId === template.id ? 'bg-emerald-400' : 'bg-transparent'
-                        }`}
+                      <div className="mb-2 flex items-start justify-between gap-2">
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <p className="line-clamp-1 text-xs font-medium text-zinc-200">{template.name}</p>
+                          <div className="flex flex-wrap gap-1">
+                            {template.isCopy ? (
+                              <Badge variant="warning" className="text-[10px] px-1.5 py-0 font-semibold uppercase tracking-wider">
+                                Copy {template.copyNumber ?? 1}
+                              </Badge>
+                            ) : (
+                              <Badge variant="success" className="text-[10px] px-1.5 py-0 font-semibold uppercase tracking-wider">
+                                Original
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                            watchedTemplateId === template.id
+                              ? 'border-emerald-400 bg-emerald-400/20'
+                              : 'border-zinc-500 bg-transparent'
+                          }`}
+                          aria-hidden="true"
+                        >
+                          <span
+                            className={`h-2.5 w-2.5 rounded-full ${
+                              watchedTemplateId === template.id ? 'bg-emerald-400' : 'bg-transparent'
+                            }`}
+                          />
+                        </span>
+                      </div>
+                      <div className="h-56 overflow-hidden rounded-md border border-zinc-800 bg-white">
+                        <div className="h-[200%] w-[200%] origin-top-left scale-50">
+                          <iframe
+                            title={`${template.name} preview`}
+                            className="h-full w-full pointer-events-none"
+                            sandbox=""
+                            srcDoc={toPreviewDocument(template.body)}
+                          />
+                        </div>
+                      </div>
+                      <input
+                        type="radio"
+                        name="campaign-template"
+                        className="sr-only"
+                        checked={watchedTemplateId === template.id}
+                        readOnly
+                        aria-label={`Select template ${template.name}`}
                       />
-                    </span>
+                    </button>
+                  ))}
                   </div>
-                  <div className="h-56 overflow-hidden rounded-md border border-zinc-800 bg-white">
-                    <div className="h-[200%] w-[200%] origin-top-left scale-50">
-                      <iframe
-                        title={`${template.name} preview`}
-                        className="h-full w-full pointer-events-none"
-                        sandbox=""
-                        srcDoc={toPreviewDocument(template.body)}
-                      />
-                    </div>
-                  </div>
-                  <input
-                    type="radio"
-                    name="campaign-template"
-                    className="sr-only"
-                    checked={watchedTemplateId === template.id}
-                    readOnly
-                    aria-label={`Select template ${template.name}`}
-                  />
-                </button>
-              ))}
-              </div>
+                </div>
+              )}
+              <FieldError message={form.formState.errors.templateId?.message} />
+            </>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-zinc-400">
+                Write your message below. It is saved as a personal template
+                {" '"}{form.getValues('name') || 'Custom Message'}{" '"} and used for this campaign.
+              </p>
+              <EmailTemplateBuilder value={customMessage} onChange={setCustomMessage} />
             </div>
           )}
-          <FieldError message={form.formState.errors.templateId?.message} />
         </div>
       );
     }
