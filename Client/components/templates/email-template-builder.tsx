@@ -70,9 +70,20 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
   const safeValue = useMemo(() => value || '', [value]);
   const editorHostRef = useRef<HTMLDivElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  // Guards against the drop event firing twice (Quill's contenteditable +
+  // our wrapper can both observe the same drop).
+  const dropHandledRef = useRef(false);
 
   /** Inserts the dropped variable at the drop position inside the editor. */
   const insertVariableAtDrop = (tag: string, clientX: number, clientY: number) => {
+    if (dropHandledRef.current) {
+      return;
+    }
+    dropHandledRef.current = true;
+    window.setTimeout(() => {
+      dropHandledRef.current = false;
+    }, 300);
+
     const editorEl = editorHostRef.current?.querySelector('.ql-editor') as HTMLElement | null;
     if (!editorEl) {
       onChange(safeValue + `<p>${tag}</p>`);
@@ -142,6 +153,11 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
           if (tag) {
             insertVariableAtDrop(tag, event.clientX, event.clientY);
           }
+        }}
+        onDropCapture={(event) => {
+          // Stop the native drop from also reaching the Quill editor, which
+          // inserts the dragged text a second time.
+          event.stopPropagation();
         }}
       >
         <style jsx global>{`
