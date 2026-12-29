@@ -845,7 +845,7 @@ export class EmailService {
       await this.createTransporter(senderAccount).sendMail({
         from: this.buildFromAddress(senderAccount),
         to: input.to,
-        subject: `[TEST] ${rendered.subject}`,
+        subject: rendered.subject,
         html: rendered.html,
         text: rendered.text,
       });
