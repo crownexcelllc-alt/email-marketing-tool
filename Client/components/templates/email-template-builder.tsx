@@ -165,6 +165,10 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
               draggable
               onDragStart={(event) => {
                 event.dataTransfer.setData('text/variable-tag', variable.tag);
+                // Also set plain text: Quill's own drop handler (and any
+                // other drop target that doesn't know our custom type) would
+                // otherwise insert the chip's visible text ("Company").
+                event.dataTransfer.setData('text/plain', variable.tag);
                 event.dataTransfer.effectAllowed = 'copy';
               }}
               title={variable.tag}
