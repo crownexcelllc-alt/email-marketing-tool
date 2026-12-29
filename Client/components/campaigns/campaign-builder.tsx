@@ -976,6 +976,64 @@ function WorkspaceCampaignBuilder({
     toast.success(`"${campaign.name}" loaded. Pick a different template and launch when ready.`);
   };
 
+  /** Persists the in-progress campaign as a server-side draft so other
+   *  admins / the Super Admin can see and resume it. */
+  const handleSaveDraft = form.handleSubmit(async (values) => {
+    if (!canEditCampaigns) return;
+    setIsLaunching(true);
+
+    try {
+      let resolvedContactIds = values.contactIds;
+
+      if (values.targetMode === 'category' && values.categoryName) {
+        const categoryContacts = await getAllContacts({ category: values.categoryName });
+        resolvedContactIds = categoryContacts.map((contact) => contact.id);
+      } else if (values.targetMode === 'city' && values.cityName) {
+        const cityContacts = await getAllContacts({ city: values.cityName });
+        resolvedContactIds = cityContacts.map((contact) => contact.id);
+      } else if (values.targetMode === 'country' && values.countryName) {
+        const countryContacts = await getAllContacts({ country: values.countryName });
+        resolvedContactIds = countryContacts.map((contact) => contact.id);
+      } else if (values.targetMode === 'creator' && values.createdById) {
+        const creatorContacts = await getAllContacts();
+        resolvedContactIds = creatorContacts
+          .filter((contact) => contact.createdBy?.id === values.createdById)
+          .map((contact) => contact.id);
+      }
+
+      const campaignValues = { ...values };
+      delete campaignValues.createdById;
+      const payload = {
+        ...campaignValues,
+        templateId: values.templateId || templates[0]?.id || '',
+        contactIds: resolvedContactIds,
+        targetMode:
+          values.targetMode === 'category' || values.targetMode === 'city' || values.targetMode === 'country' || values.targetMode === 'creator'
+            ? 'contacts'
+            : values.targetMode,
+      } as CampaignBuilderValues;
+
+      if (activeCampaignId) {
+        await updateCampaign(activeCampaignId, payload);
+        toast.success('Draft updated.');
+      } else {
+        // Server defaults new campaigns to 'draft' until startCampaign is called.
+        const campaign = await createCampaign(payload);
+        setActiveCampaignId(campaign.id);
+        toast.success('Campaign saved as draft. It is now visible to workspace admins.');
+      }
+
+      localStorage.removeItem(draftKey);
+      setPendingDraft(null);
+      await loadRecentCampaigns();
+      setView('list');
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setIsLaunching(false);
+    }
+  });
+
   const handleDeleteCampaign = async (campaign: Campaign) => {
     if (!canEditCampaigns) return;
     setDeletingCampaignId(campaign.id);
@@ -2215,13 +2273,35 @@ function WorkspaceCampaignBuilder({
                 </Button>
 
                 {currentStep < CAMPAIGN_STEPS.length - 1 ? (
-                  <Button type="button" onClick={() => void handleNext()} disabled={isLaunching}>
-                    Next Step
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                      onClick={() => void handleSaveDraft()}
+                      disabled={isLaunching}
+                    >
+                      {isLaunching ? 'Saving...' : 'Save as Draft'}
+                    </Button>
+                    <Button type="button" onClick={() => void handleNext()} disabled={isLaunching}>
+                      Next Step
+                    </Button>
+                  </div>
                 ) : (
-                  <Button type="button" onClick={() => void handleLaunch()} disabled={isLaunching}>
-                    {isLaunching ? 'Launching...' : 'Launch Campaign'}
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                      onClick={() => void handleSaveDraft()}
+                      disabled={isLaunching}
+                    >
+                      {isLaunching ? 'Saving...' : 'Save as Draft'}
+                    </Button>
+                    <Button type="button" onClick={() => void handleLaunch()} disabled={isLaunching}>
+                      {isLaunching ? 'Launching...' : 'Launch Campaign'}
+                    </Button>
+                  </div>
                 )}
               </div>
             </CardContent>
