@@ -338,6 +338,9 @@ function WorkspaceCampaignBuilder({
   const [senderAccounts, setSenderAccounts] = useState<SenderAccount[]>([]);
   const [templates, setTemplates] = useState<MarketingTemplate[]>([]);
   const [recentCampaigns, setRecentCampaigns] = useState<Campaign[]>([]);
+  // Mirrors recentCampaigns for code paths that need the freshest list
+  // without waiting for a render (draft-row resolution).
+  const recentCampaignsRef = useRef<Campaign[]>([]);
   const [detailsCampaign, setDetailsCampaign] = useState<Campaign | null>(null);
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
   const [campaignAudience, setCampaignAudience] = useState<Contact[]>([]);
@@ -438,22 +441,20 @@ function WorkspaceCampaignBuilder({
       const timezone = getBrowserTimezone();
       form.setValue('timezone', timezone, { shouldDirty: false });
 
-      const saved = localStorage.getItem(draftKey);
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved) as CampaignDraft;
-          if (parsed && parsed.values && !isDraftEmpty(parsed.values)) {
-            setPendingDraft({
-              ...parsed,
-              values: { ...parsed.values, timezone },
-            });
-          }
-        } catch (e) {
-          console.error('Error parsing campaign draft:', e);
-        }
+      // Defer to resolvePendingDraft: it hides the row when the server
+      // already saved this campaign. recentCampaignsRef is empty on the
+      // first pass, so the post-load effect re-resolves against the real
+      // server list once getCampaigns returns.
+      const resolved = resolvePendingDraft(recentCampaignsRef.current);
+      if (resolved) {
+        setPendingDraft({ ...resolved, values: { ...resolved.values, timezone } });
+      } else {
+        setPendingDraft(null);
       }
       setIsReadyToSave(true);
     }
+    // resolvePendingDraft reads localStorage + the ref; mount-only is intended.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, draftKey]);
 
   // Auto-save effect: only while the builder is open. An empty form never
@@ -478,8 +479,13 @@ function WorkspaceCampaignBuilder({
     localStorage.setItem(draftKey, JSON.stringify(draft));
   }, [formValues, currentStep, activeCampaignId, isReadyToSave, view, draftKey]);
 
-  /** Back to the campaigns list, refreshing the "Unsaved draft" row from storage. */
-  const showCampaignList = () => {
+  /**
+   * Reads the local unsaved draft and suppresses it when the server already
+   * has that same campaign (matched by id, or by name among server drafts).
+   * Without this check the browser-local row shows up next to the server
+   * draft of the same campaign — the "campaign appears twice" bug.
+   */
+  const resolvePendingDraft = (campaigns: Campaign[]): CampaignDraft | null => {
     let saved: CampaignDraft | null = null;
     try {
       const raw = localStorage.getItem(draftKey);
@@ -488,7 +494,31 @@ function WorkspaceCampaignBuilder({
     } catch {
       saved = null;
     }
-    setPendingDraft(saved);
+    if (!saved) return null;
+
+    const sameId = saved.activeCampaignId
+      ? campaigns.some((campaign) => campaign.id === saved?.activeCampaignId)
+      : false;
+    const name = saved.values.name?.trim().toLowerCase();
+    const sameName = name
+      ? campaigns.some(
+          (campaign) =>
+            campaign.status === 'draft' && campaign.name.trim().toLowerCase() === name,
+        )
+      : false;
+    if (sameId || sameName) {
+      // The server has this campaign; the local copy is stale.
+      localStorage.removeItem(draftKey);
+      return null;
+    }
+    return saved;
+  };
+
+  /** Back to the campaigns list, refreshing the "Unsaved draft" row from storage. */
+  const showCampaignList = () => {
+    // recentCampaigns refresh happens in loadRecentCampaigns; resolving
+    // against the freshest copy of the list avoids a stale-closure match.
+    setPendingDraft(resolvePendingDraft(recentCampaignsRef.current));
     setView('list');
   };
 
@@ -618,6 +648,7 @@ function WorkspaceCampaignBuilder({
       // default, not just the last few — server caps at 100 per request.
       const response = await getCampaigns({ page: 1, limit: 100 });
       setRecentCampaigns(response.items);
+      recentCampaignsRef.current = response.items;
       setDetailsCampaign((current) => {
         if (!current) return current;
         return response.items.find((item) => item.id === current.id) ?? current;
@@ -625,13 +656,23 @@ function WorkspaceCampaignBuilder({
     } catch (error: unknown) {
       toast.error(getErrorMessage(error));
       setRecentCampaigns([]);
+      recentCampaignsRef.current = [];
     } finally {
       setIsLoadingRecentCampaigns(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadRecentCampaigns();
+    void loadRecentCampaigns().then(() => {
+      // Once the server list is known, drop the local unsaved-draft row when
+      // the server already saved that campaign (otherwise it shows twice).
+      setPendingDraft((current) => {
+        if (!current) return current;
+        return resolvePendingDraft(recentCampaignsRef.current);
+      });
+    });
+    // resolvePendingDraft reads localStorage + the ref; run-once on mount is intended.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadRecentCampaigns]);
 
   const loadCampaignAudience = useCallback(

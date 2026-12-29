@@ -8,11 +8,54 @@ import 'react-quill-new/dist/quill.snow.css';
 const ReactQuill = dynamic(() => import('react-quill-new'), {
   ssr: false,
   loading: () => <div className="h-[400px] w-full animate-pulse rounded-md bg-zinc-100" />,
-});
+// next/dynamic's returned component drops `ref` from its props type, so the
+// ref is passed through a cast on the wrapper instead.
+}) as unknown as React.ForwardRefExoticComponent<
+  ReactQuillProps & React.RefAttributes<ReactQuillInstance>
+>;
 
 interface EmailTemplateBuilderProps {
   value: string;
   onChange: (value: string) => void;
+}
+
+// Minimal shape of the Quill instance we need. react-quill-new exposes it
+// through the component ref (getEditor()).
+interface QuillInstance {
+  root: HTMLElement;
+  setSelection: (range: Range | number | null, source?: string) => void;
+  insertText: (index: number, text: string, source?: string) => unknown;
+  getLength: () => number;
+}
+
+/** The react-quill-new class component instance (its ref carries getEditor). */
+interface ReactQuillInstance {
+  getEditor: () => unknown;
+}
+
+/** Props shape of the dynamically imported ReactQuill component. */
+type ReactQuillProps = React.ComponentProps<
+  (typeof import('react-quill-new'))['default']
+>;
+
+/**
+ * Converts a native DOM Range inside the Quill editor into a Quill document
+ * index by walking the editor's text nodes. Quill's internal
+ * selection.normalizedToRange goes the other direction (index → DOM), so this
+ * small walk is the reliable reverse mapping.
+ */
+function quillIndexFromDomRange(quill: QuillInstance, range: Range): number {
+  const walker = document.createTreeWalker(quill.root, NodeFilter.SHOW_TEXT);
+  let index = 0;
+  let node = walker.nextNode();
+  while (node) {
+    if (node === range.startContainer) {
+      return index + range.startOffset;
+    }
+    index += node.textContent?.length ?? 0;
+    node = walker.nextNode();
+  }
+  return index;
 }
 
 const MODULES = {
@@ -67,64 +110,52 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
   // Ensure we don't render an empty string as undefined in Quill
   const safeValue = useMemo(() => value || '', [value]);
   const editorHostRef = useRef<HTMLDivElement | null>(null);
+  // react-quill-new is a class component, so the ref is the instance itself.
+  // Typed loosely because next/dynamic erases the concrete class type.
+  const reactQuillRef = useRef<ReactQuillInstance | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  // Refs mirror the latest values for the native capture-phase drop listener,
-  // which must never be re-attached on every keystroke.
-  const safeValueRef = useRef(safeValue);
-  safeValueRef.current = safeValue;
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
 
-  /** Inserts the dropped variable into the editor HTML. Uses a plain-string
-   *  replacement so it works regardless of how Quill renders the content. */
+  /**
+   * Inserts the dropped variable through Quill's own model API. Going through
+   * the Quill instance (instead of DOM execCommand or innerHTML) is what keeps
+   * the insertion to exactly one: Quill updates its internal Delta, re-renders
+   * once, and fires onChange a single time. Any DOM-level insert runs alongside
+   * Quill's own drop/paste handling and produces doubled text.
+   */
   const insertVariableAtDrop = (tag: string, clientX: number, clientY: number) => {
-    const editorEl = editorHostRef.current?.querySelector('.ql-editor') as HTMLElement | null;
-    if (!editorEl) {
-      onChangeRef.current(safeValueRef.current + `<p>${tag}</p>`);
-      return;
-    }
+    const quill = reactQuillRef.current?.getEditor() as QuillInstance | undefined;
+    if (!quill) return;
 
-    // Place the caret where the user dropped. caretPositionFromPoint is the
-    // Firefox API, caretRangeFromPoint the Chromium/Safari one.
+    // Resolve the Quill document index from the physical drop point. Quill's
+    // own selection module does this natively; we just borrow its bounds check.
     const doc = document as Document & {
       caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
       caretRangeFromPoint?: (x: number, y: number) => Range | null;
     };
     const pos = doc.caretPositionFromPoint?.(clientX, clientY);
     const range = doc.caretRangeFromPoint?.(clientX, clientY);
-    const insideEditor =
-      (pos && editorEl.contains(pos.offsetNode)) ||
-      (range && editorEl.contains(range.startContainer));
+    const hitNode = pos?.offsetNode ?? range?.startContainer;
+    const insideEditor = hitNode ? quill.root.contains(hitNode) : false;
 
-    if (insideEditor) {
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      if (range) {
-        selection?.addRange(range);
-      } else if (pos) {
-        const r = document.createRange();
-        r.setStart(pos.offsetNode, pos.offset);
-        r.collapse(true);
-        selection?.addRange(r);
-      }
-      // insertText keeps Quill's internal model in sync via its input listener.
-      const ok = document.execCommand('insertText', false, tag);
-      if (!ok) {
-        editorEl.insertAdjacentHTML('beforeend', `<p>${tag}</p>`);
-      }
+    let index: number;
+    if (insideEditor && range) {
+      index = quillIndexFromDomRange(quill, range);
+    } else if (insideEditor && pos) {
+      const r = document.createRange();
+      r.setStart(pos.offsetNode, pos.offset);
+      r.collapse(true);
+      index = quillIndexFromDomRange(quill, r);
     } else {
-      // Drop landed outside a text node: append at the end.
-      editorEl.insertAdjacentHTML('beforeend', `<p>${tag}</p>`);
+      // Dropped on padding/toolbar: append at the end of the document.
+      index = quill.getLength();
     }
 
-    onChangeRef.current(editorEl.innerHTML);
+    quill.insertText(index, tag, 'user');
+    // Keep the caret right after the inserted tag so a second drop appends
+    // instead of splitting the previous one.
+    quill.setSelection(index + tag.length, 'silent');
   };
 
-  // Quill's clipboard module attaches its own "drop" listener to the editor
-  // element, so it inserts the dragged text BEFORE React's bubble-phase onDrop
-  // runs — producing the duplicate. A native CAPTURE-phase listener on the
-  // wrapper fires first, and stopping propagation there prevents Quill from
-  // ever seeing the drop.
   useEffect(() => {
     const host = editorHostRef.current;
     if (!host) return;
@@ -136,7 +167,7 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
       if (!tag) return;
 
       // Our variable is being dropped: take over completely so neither the
-      // browser's default text drop nor Quill's clipboard handler runs.
+      // browser's default text drop nor Quill's clipboard/uploader runs.
       event.preventDefault();
       event.stopPropagation();
       setDragOver(false);
@@ -146,8 +177,8 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
     // capture: true → runs before Quill's listener on the inner editor.
     host.addEventListener('drop', handleNativeDrop, true);
     return () => host.removeEventListener('drop', handleNativeDrop, true);
-    // insertVariableAtDrop reads current values through refs; safeValue/onChange
-    // are mirrored into refs above, so the listener stays stable.
+    // insertVariableAtDrop reads the editor through the ref, so the listener
+    // stays stable for the component's lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -165,10 +196,11 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
               draggable
               onDragStart={(event) => {
                 event.dataTransfer.setData('text/variable-tag', variable.tag);
-                // Also set plain text: Quill's own drop handler (and any
-                // other drop target that doesn't know our custom type) would
-                // otherwise insert the chip's visible text ("Company").
-                event.dataTransfer.setData('text/plain', variable.tag);
+                // Deliberately NO text/plain here: with plain text in the
+                // payload, Quill's clipboard/uploader and the browser's
+                // contenteditable default both try to insert it on drop,
+                // duplicating the tag. Only our custom type is set, so the
+                // only code that can read the payload is ours.
                 event.dataTransfer.effectAllowed = 'copy';
               }}
               title={variable.tag}
@@ -218,6 +250,7 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
           }
         `}</style>
         <ReactQuill
+          ref={reactQuillRef}
           theme="snow"
           value={safeValue}
           onChange={onChange}
