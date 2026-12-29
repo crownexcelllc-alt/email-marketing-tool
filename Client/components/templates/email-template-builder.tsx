@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import 'react-quill-new/dist/quill.snow.css';
 
 // Dynamically import ReactQuill to avoid SSR issues
@@ -68,13 +68,19 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
   const safeValue = useMemo(() => value || '', [value]);
   const editorHostRef = useRef<HTMLDivElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  // Refs mirror the latest values for the native capture-phase drop listener,
+  // which must never be re-attached on every keystroke.
+  const safeValueRef = useRef(safeValue);
+  safeValueRef.current = safeValue;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   /** Inserts the dropped variable into the editor HTML. Uses a plain-string
    *  replacement so it works regardless of how Quill renders the content. */
   const insertVariableAtDrop = (tag: string, clientX: number, clientY: number) => {
     const editorEl = editorHostRef.current?.querySelector('.ql-editor') as HTMLElement | null;
     if (!editorEl) {
-      onChange(safeValue + `<p>${tag}</p>`);
+      onChangeRef.current(safeValueRef.current + `<p>${tag}</p>`);
       return;
     }
 
@@ -111,8 +117,39 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
       editorEl.insertAdjacentHTML('beforeend', `<p>${tag}</p>`);
     }
 
-    onChange(editorEl.innerHTML);
+    onChangeRef.current(editorEl.innerHTML);
   };
+
+  // Quill's clipboard module attaches its own "drop" listener to the editor
+  // element, so it inserts the dragged text BEFORE React's bubble-phase onDrop
+  // runs — producing the duplicate. A native CAPTURE-phase listener on the
+  // wrapper fires first, and stopping propagation there prevents Quill from
+  // ever seeing the drop.
+  useEffect(() => {
+    const host = editorHostRef.current;
+    if (!host) return;
+
+    const handleNativeDrop = (event: DragEvent) => {
+      const dataTransfer = event.dataTransfer;
+      if (!dataTransfer) return;
+      const tag = dataTransfer.getData('text/variable-tag');
+      if (!tag) return;
+
+      // Our variable is being dropped: take over completely so neither the
+      // browser's default text drop nor Quill's clipboard handler runs.
+      event.preventDefault();
+      event.stopPropagation();
+      setDragOver(false);
+      insertVariableAtDrop(tag, event.clientX, event.clientY);
+    };
+
+    // capture: true → runs before Quill's listener on the inner editor.
+    host.addEventListener('drop', handleNativeDrop, true);
+    return () => host.removeEventListener('drop', handleNativeDrop, true);
+    // insertVariableAtDrop reads current values through refs; safeValue/onChange
+    // are mirrored into refs above, so the listener stays stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="space-y-4">
@@ -155,15 +192,8 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
             setDragOver(false);
           }
         }}
-        onDrop={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setDragOver(false);
-          const tag = event.dataTransfer.getData('text/variable-tag');
-          if (tag) {
-            insertVariableAtDrop(tag, event.clientX, event.clientY);
-          }
-        }}
+        // No React onDrop here: the native capture listener above fully owns
+        // variable drops. Keeping a bubble handler would be too late anyway.
       >
         <style jsx global>{`
           .quill-editor-container .ql-container {
