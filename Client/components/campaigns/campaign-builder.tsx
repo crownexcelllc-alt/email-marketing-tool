@@ -458,8 +458,15 @@ function WorkspaceCampaignBuilder({
 
   // Auto-save effect: only while the builder is open. An empty form never
   // overwrites the stored draft — that's cleared explicitly (launch / discard).
+  // Once the campaign exists on the server (explicit or auto draft save), the
+  // local unsaved copy is redundant: re-writing it resurrects the "unsaved
+  // draft" row in the list next to the server draft.
   useEffect(() => {
     if (!isReadyToSave || view !== 'builder') return;
+    if (hasServerDraftRef.current && activeCampaignId) {
+      localStorage.removeItem(draftKey);
+      return;
+    }
     if (isDraftEmpty(formValues)) return;
 
     const draft: CampaignDraft = {
