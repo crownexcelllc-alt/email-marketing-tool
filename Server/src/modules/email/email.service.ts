@@ -917,8 +917,13 @@ export class EmailService {
       templateName: context.template.name,
     } as Record<string, unknown>;
 
+    // Campaign emails use the campaign name as the subject line. Test sends
+    // (campaign.id === 'test') keep the template's own subject.
+    const effectiveSubject =
+      context.campaign.id === 'test' ? template.subject : context.campaign.name || template.subject;
+
     return renderEmailTemplateWithContact(
-      template.subject,
+      effectiveSubject,
       template.htmlBody,
       template.textBody || '',
       contactData,

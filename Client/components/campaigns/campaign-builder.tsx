@@ -655,6 +655,19 @@ function WorkspaceCampaignBuilder({
     return contacts.filter((contact) => selectedIds.has(contact.id));
   }, [contacts, watchedContactIds]);
 
+  /** Contacts belonging to the category chosen in the By Category audience mode. */
+  const categoryContacts = useMemo(
+    () =>
+      watchedCategoryName
+        ? contacts.filter(
+            (contact) =>
+              (contact.category ?? '').trim().toLowerCase() ===
+              watchedCategoryName.trim().toLowerCase(),
+          )
+        : [],
+    [contacts, watchedCategoryName],
+  );
+
   /** First audience contact with an email — fills {{merge tags}} in the Step 7 test send. */
   const sampleTestContact = useMemo<Contact | null>(() => {
     const hasEmail = (contact: Contact) => Boolean(contact.email);
@@ -1074,16 +1087,9 @@ function WorkspaceCampaignBuilder({
             />
             <FieldError message={form.formState.errors.name?.message} />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="description">Description</Label>
-            <textarea
-              id="description"
-              rows={4}
-              className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
-              placeholder="Campaign for announcing new product features."
-              {...form.register('description')}
-            />
-          </div>
+          <p className="text-xs text-zinc-500">
+            The campaign name is used as the email subject line.
+          </p>
         </div>
       );
     }
@@ -1216,39 +1222,94 @@ function WorkspaceCampaignBuilder({
             </div>
 
           ) : watchedTargetMode === 'category' ? (
-            /* By Category mode */
-            <div className="space-y-2">
-              <p className="text-xs text-zinc-400">
-                All contacts in the selected category will be included when the campaign launches.
-              </p>
-              {categories.length === 0 ? (
-                <p className="text-sm text-zinc-500">No categories found. Add a category to your contacts first.</p>
-              ) : (
-                categories.map((item) => (
-                  <label
-                    key={item.category}
-                    className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2"
-                  >
-                    <div>
-                      <p className="text-sm font-medium text-zinc-100">{item.category}</p>
-                      <p className="text-xs text-zinc-500">{item.count} contact{item.count !== 1 ? 's' : ''}</p>
-                      <p
-                        className="text-xs text-zinc-400"
-                        title={categoryCreators.get(item.category)?.title || undefined}
+            /* By Category mode: pick a category, then pick recipients inside it */
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-zinc-500">1. Choose a category</p>
+                <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-md border border-zinc-800 p-2">
+                  {categories.length === 0 ? (
+                    <p className="px-2 py-3 text-sm text-zinc-500">No categories found.</p>
+                  ) : (
+                    categories.map((item) => (
+                      <button
+                        key={item.category}
+                        type="button"
+                        className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-left transition-colors ${
+                          watchedCategoryName === item.category
+                            ? 'border-emerald-500 bg-emerald-500/10'
+                            : 'border-zinc-800 bg-zinc-900 hover:bg-zinc-800/80'
+                        }`}
+                        onClick={() => form.setValue('categoryName', item.category, { shouldDirty: true })}
                       >
-                        Created by: {categoryCreators.get(item.category)?.label ?? '—'}
-                      </p>
-                    </div>
-                    <input
-                      type="radio"
-                      className="h-4 w-4"
-                      checked={watchedCategoryName === item.category}
-                      onChange={() => form.setValue('categoryName', item.category, { shouldDirty: true })}
-                    />
-                  </label>
-                ))
-              )}
-              <FieldError message={form.formState.errors.categoryName?.message} />
+                        <span className="text-sm font-medium text-zinc-100">{item.category}</span>
+                        <span className="text-xs text-zinc-500">{item.count}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+                <FieldError message={form.formState.errors.categoryName?.message} />
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-zinc-500">
+                  2. Choose recipients{watchedCategoryName ? ` in "${watchedCategoryName}"` : ''}
+                </p>
+                <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-md border border-zinc-800 p-2">
+                  {!watchedCategoryName ? (
+                    <p className="px-2 py-3 text-sm text-zinc-500">Select a category first.</p>
+                  ) : categoryContacts.length === 0 ? (
+                    <p className="px-2 py-3 text-sm text-zinc-500">No contacts in this category.</p>
+                  ) : (
+                    <>
+                      <label className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-zinc-900/60 px-3 py-2">
+                        <span className="text-sm font-semibold text-zinc-100">Select All</span>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4"
+                          checked={
+                            categoryContacts.length > 0 &&
+                            watchedContactIds.length === categoryContacts.length
+                          }
+                          onChange={(event) => {
+                            const allIds = event.target.checked
+                              ? categoryContacts.map((c) => c.id)
+                              : [];
+                            form.setValue('contactIds', allIds, { shouldDirty: true });
+                          }}
+                        />
+                      </label>
+                      {categoryContacts.map((contact) => (
+                        <label
+                          key={contact.id}
+                          className="flex cursor-pointer items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2"
+                        >
+                          <div>
+                            <p className="text-sm font-medium text-zinc-100">{getContactLabel(contact)}</p>
+                            <p className="text-xs text-zinc-500">{contact.email ?? contact.phone ?? '-'}</p>
+                          </div>
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4"
+                            checked={watchedContactIds.includes(contact.id)}
+                            onChange={(event) =>
+                              form.setValue(
+                                'contactIds',
+                                toggleId(watchedContactIds, contact.id, event.target.checked),
+                                { shouldDirty: true },
+                              )
+                            }
+                          />
+                        </label>
+                      ))}
+                    </>
+                  )}
+                </div>
+                {watchedCategoryName && (
+                  <p className="text-xs text-zinc-400">
+                    {watchedContactIds.length} of {categoryContacts.length} selected
+                  </p>
+                )}
+              </div>
             </div>
           ) : watchedTargetMode === 'city' ? (
             /* By City mode */

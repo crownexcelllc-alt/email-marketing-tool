@@ -73,6 +73,14 @@ export const campaignBuilderSchema = z
       });
     }
 
+    if (values.targetMode === 'category' && values.categoryName && values.contactIds.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['contactIds'],
+        message: 'Select at least one contact in the category.',
+      });
+    }
+
     if (values.targetMode === 'city' && !values.cityName) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -107,4 +115,3 @@ export const campaignBuilderSchema = z
   });
 
 export type CampaignBuilderFormValues = z.infer<typeof campaignBuilderSchema>;
-
