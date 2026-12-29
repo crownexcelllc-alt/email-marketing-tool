@@ -978,23 +978,31 @@ function WorkspaceCampaignBuilder({
 
   /** Persists the in-progress campaign as a server-side draft so other
    *  admins / the Super Admin can see and resume it. */
-  const handleSaveDraft = form.handleSubmit(async (values) => {
+  const handleSaveDraft = async () => {
     if (!canEditCampaigns) return;
+    const values = form.getValues();
+    if (!values.name.trim()) {
+      toast.error('Enter a campaign name before saving the draft.');
+      setCurrentStep(0);
+      return;
+    }
     setIsLaunching(true);
 
     try {
-      let resolvedContactIds = values.contactIds;
+      let resolvedContactIds = values.contactIds ?? [];
 
-      if (values.targetMode === 'category' && values.categoryName) {
+      // Only resolve the audience when the user actually got to that step;
+      // otherwise an empty contactIds array is fine for a draft.
+      if (values.targetMode === 'category' && values.categoryName && values.contactIds.length > 0) {
         const categoryContacts = await getAllContacts({ category: values.categoryName });
         resolvedContactIds = categoryContacts.map((contact) => contact.id);
-      } else if (values.targetMode === 'city' && values.cityName) {
+      } else if (values.targetMode === 'city' && values.cityName && values.contactIds.length > 0) {
         const cityContacts = await getAllContacts({ city: values.cityName });
         resolvedContactIds = cityContacts.map((contact) => contact.id);
-      } else if (values.targetMode === 'country' && values.countryName) {
+      } else if (values.targetMode === 'country' && values.countryName && values.contactIds.length > 0) {
         const countryContacts = await getAllContacts({ country: values.countryName });
         resolvedContactIds = countryContacts.map((contact) => contact.id);
-      } else if (values.targetMode === 'creator' && values.createdById) {
+      } else if (values.targetMode === 'creator' && values.createdById && values.contactIds.length > 0) {
         const creatorContacts = await getAllContacts();
         resolvedContactIds = creatorContacts
           .filter((contact) => contact.createdBy?.id === values.createdById)
@@ -1005,6 +1013,8 @@ function WorkspaceCampaignBuilder({
       delete campaignValues.createdById;
       const payload = {
         ...campaignValues,
+        // A draft may not have a template yet; the API requires one, so use the
+        // first available as a placeholder when nothing was picked.
         templateId: values.templateId || templates[0]?.id || '',
         contactIds: resolvedContactIds,
         targetMode:
@@ -1032,7 +1042,7 @@ function WorkspaceCampaignBuilder({
     } finally {
       setIsLaunching(false);
     }
-  });
+  };
 
   const handleDeleteCampaign = async (campaign: Campaign) => {
     if (!canEditCampaigns) return;
