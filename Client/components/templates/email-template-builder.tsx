@@ -8,9 +8,7 @@ import 'react-quill-new/dist/quill.snow.css';
 const ReactQuill = dynamic(() => import('react-quill-new'), {
   ssr: false,
   loading: () => <div className="h-[400px] w-full animate-pulse rounded-md bg-zinc-100" />,
-}) as never as React.ForwardRefExoticComponent<
-  Record<string, unknown> & React.RefAttributes<HTMLDivElement>
->;
+});
 
 interface EmailTemplateBuilderProps {
   value: string;
@@ -70,35 +68,46 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
   const safeValue = useMemo(() => value || '', [value]);
   const editorHostRef = useRef<HTMLDivElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  // Guards against the drop event firing twice (Quill's contenteditable +
-  // our wrapper can both observe the same drop).
-  const dropHandledRef = useRef(false);
 
-  /** Inserts the dropped variable at the drop position inside the editor. */
+  /** Inserts the dropped variable into the editor HTML. Uses a plain-string
+   *  replacement so it works regardless of how Quill renders the content. */
   const insertVariableAtDrop = (tag: string, clientX: number, clientY: number) => {
-    if (dropHandledRef.current) {
-      return;
-    }
-    dropHandledRef.current = true;
-    window.setTimeout(() => {
-      dropHandledRef.current = false;
-    }, 300);
-
     const editorEl = editorHostRef.current?.querySelector('.ql-editor') as HTMLElement | null;
     if (!editorEl) {
       onChange(safeValue + `<p>${tag}</p>`);
       return;
     }
 
-    // Place the caret where the user dropped, then insert as plain text.
-    const range = document.caretRangeFromPoint?.(clientX, clientY);
-    if (range && editorEl.contains(range.startContainer)) {
+    // Place the caret where the user dropped. caretPositionFromPoint is the
+    // Firefox API, caretRangeFromPoint the Chromium/Safari one.
+    const doc = document as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    };
+    const pos = doc.caretPositionFromPoint?.(clientX, clientY);
+    const range = doc.caretRangeFromPoint?.(clientX, clientY);
+    const insideEditor =
+      (pos && editorEl.contains(pos.offsetNode)) ||
+      (range && editorEl.contains(range.startContainer));
+
+    if (insideEditor) {
       const selection = window.getSelection();
       selection?.removeAllRanges();
-      selection?.addRange(range);
-      document.execCommand('insertText', false, tag);
+      if (range) {
+        selection?.addRange(range);
+      } else if (pos) {
+        const r = document.createRange();
+        r.setStart(pos.offsetNode, pos.offset);
+        r.collapse(true);
+        selection?.addRange(r);
+      }
+      // insertText keeps Quill's internal model in sync via its input listener.
+      const ok = document.execCommand('insertText', false, tag);
+      if (!ok) {
+        editorEl.insertAdjacentHTML('beforeend', `<p>${tag}</p>`);
+      }
     } else {
-      // Drop landed outside any text node: append a paragraph at the end.
+      // Drop landed outside a text node: append at the end.
       editorEl.insertAdjacentHTML('beforeend', `<p>${tag}</p>`);
     }
 
@@ -148,16 +157,12 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
         }}
         onDrop={(event) => {
           event.preventDefault();
+          event.stopPropagation();
           setDragOver(false);
           const tag = event.dataTransfer.getData('text/variable-tag');
           if (tag) {
             insertVariableAtDrop(tag, event.clientX, event.clientY);
           }
-        }}
-        onDropCapture={(event) => {
-          // Stop the native drop from also reaching the Quill editor, which
-          // inserts the dragged text a second time.
-          event.stopPropagation();
         }}
       >
         <style jsx global>{`
