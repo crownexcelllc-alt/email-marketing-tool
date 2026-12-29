@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft, Loader2, Pause, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
@@ -327,6 +327,7 @@ function WorkspaceCampaignBuilder({
   const [messageMode, setMessageMode] = useState<'template' | 'custom'>('template');
   const [customMessage, setCustomMessage] = useState('');
   const [isCreatingCustomTemplate, setIsCreatingCustomTemplate] = useState(false);
+  const hasServerDraftRef = useRef(false);
 
   const [pendingDraft, setPendingDraft] = useState<CampaignDraft | null>(null);
   const [isReadyToSave, setIsReadyToSave] = useState(false);
@@ -843,6 +844,7 @@ function WorkspaceCampaignBuilder({
     if (!canEditCampaigns) return;
     setIsLaunching(true);
     setIsReadyToSave(false);
+    hasServerDraftRef.current = true;
 
     try {
       let resolvedContactIds = values.contactIds;
@@ -987,6 +989,7 @@ function WorkspaceCampaignBuilder({
       return;
     }
     setIsLaunching(true);
+    hasServerDraftRef.current = true;
 
     try {
       let resolvedContactIds = values.contactIds ?? [];
@@ -1043,6 +1046,104 @@ function WorkspaceCampaignBuilder({
       setIsLaunching(false);
     }
   };
+
+  /** Auto-save the in-progress campaign as a server-side draft when the user
+   *  leaves the builder without pressing "Save as Draft" (back to list,
+   *  another tab, or closing the page). Silently skips when the form is
+   *  still empty or a save/launch is already running. */
+  const autoSaveDraftOnLeave = useCallback(async () => {
+    if (!canEditCampaigns) return;
+    if (isLaunching) return;
+    if (hasServerDraftRef.current) return;
+
+    const values = form.getValues();
+    if (!values.name?.trim()) return;
+    if (isDraftEmpty(values as CampaignBuilderFormValues)) return;
+
+    try {
+      let resolvedContactIds = values.contactIds ?? [];
+
+      if (values.targetMode === 'category' && values.categoryName && values.contactIds.length > 0) {
+        const categoryContacts = await getAllContacts({ category: values.categoryName });
+        resolvedContactIds = categoryContacts.map((contact) => contact.id);
+      } else if (values.targetMode === 'city' && values.cityName && values.contactIds.length > 0) {
+        const cityContacts = await getAllContacts({ city: values.cityName });
+        resolvedContactIds = cityContacts.map((contact) => contact.id);
+      } else if (values.targetMode === 'country' && values.countryName && values.contactIds.length > 0) {
+        const countryContacts = await getAllContacts({ country: values.countryName });
+        resolvedContactIds = countryContacts.map((contact) => contact.id);
+      } else if (values.targetMode === 'creator' && values.createdById && values.contactIds.length > 0) {
+        const creatorContacts = await getAllContacts();
+        resolvedContactIds = creatorContacts
+          .filter((contact) => contact.createdBy?.id === values.createdById)
+          .map((contact) => contact.id);
+      }
+
+      const campaignValues = { ...values };
+      delete campaignValues.createdById;
+      const payload = {
+        ...campaignValues,
+        templateId: values.templateId || templates[0]?.id || '',
+        contactIds: resolvedContactIds,
+        targetMode:
+          values.targetMode === 'category' || values.targetMode === 'city' || values.targetMode === 'country' || values.targetMode === 'creator'
+            ? 'contacts'
+            : values.targetMode,
+      } as CampaignBuilderValues;
+
+      if (activeCampaignId) {
+        await updateCampaign(activeCampaignId, payload);
+      } else {
+        const campaign = await createCampaign(payload);
+        setActiveCampaignId(campaign.id);
+      }
+
+      hasServerDraftRef.current = true;
+      localStorage.removeItem(draftKey);
+      setPendingDraft(null);
+      await loadRecentCampaigns();
+      toast.info('Campaign auto-saved as draft.');
+    } catch {
+      // Keep the local draft so nothing is lost when the auto-save fails.
+    }
+  }, [
+    canEditCampaigns,
+    isLaunching,
+    form,
+    activeCampaignId,
+    templates,
+    draftKey,
+    loadRecentCampaigns,
+  ]);
+
+  /** Runs the auto-save once when the builder unmounts (tab switch, route
+   *  change, or browser close). Uses a ref so the latest state is captured
+   *  without re-registering the cleanup on every keystroke. */
+  const autoSaveDraftOnLeaveRef = useRef(autoSaveDraftOnLeave);
+  useEffect(() => {
+    autoSaveDraftOnLeaveRef.current = autoSaveDraftOnLeave;
+  }, [autoSaveDraftOnLeave]);
+
+  useEffect(() => {
+    if (view !== 'builder') {
+      return;
+    }
+
+    return () => {
+      void autoSaveDraftOnLeaveRef.current();
+    };
+  }, [view]);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      void autoSaveDraftOnLeaveRef.current();
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, []);
 
   const handleDeleteCampaign = async (campaign: Campaign) => {
     if (!canEditCampaigns) return;
