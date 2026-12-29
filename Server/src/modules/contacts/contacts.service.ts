@@ -637,20 +637,6 @@ export class ContactsService {
       };
     }
 
-    // Ensure all categories in bulk first to avoid thousands of individual database updates
-    const categoriesToEnsure = new Set<string>();
-    if (dto.category) {
-      categoriesToEnsure.add(dto.category);
-    }
-    for (const row of parsed.rows) {
-      if (row.category) {
-        categoriesToEnsure.add(row.category);
-      }
-    }
-    if (categoriesToEnsure.size > 0) {
-      await this.workspacesService.ensureCategories(workspaceId, Array.from(categoriesToEnsure));
-    }
-
     // Pre-fetch existing emails in bulk to avoid individual findOne queries inside loop
     const emailsInCsv = parsed.rows
       .map((row) => this.normalizeEmail(row.email))
@@ -686,6 +672,11 @@ export class ContactsService {
 
     const bulkOps: any[] = [];
     const now = new Date();
+    // Categories actually attached to contacts we are about to create. The
+    // workspace category list must only grow from real imports, never from
+    // rows that end up skipped/duplicate/invalid (otherwise empty categories
+    // appear for every value in the sheet).
+    const createdCategories = new Set<string>();
 
     for (const row of parsed.rows) {
       try {
@@ -747,6 +738,9 @@ export class ContactsService {
           },
         });
         created += 1;
+        if (payload.category) {
+          createdCategories.add(payload.category);
+        }
       } catch (error) {
         invalid += 1;
         invalidRows.push({
@@ -775,6 +769,14 @@ export class ContactsService {
           skipped += duplicateErrorsCount;
         }
       }
+    }
+
+    // Register only categories that real, inserted contacts use.
+    if (createdCategories.size > 0) {
+      await this.workspacesService.ensureCategories(
+        workspaceId,
+        Array.from(createdCategories),
+      );
     }
 
     // Determine the import batch name: user-provided or fall back to file name
