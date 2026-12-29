@@ -1,14 +1,16 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import 'react-quill-new/dist/quill.snow.css';
 
 // Dynamically import ReactQuill to avoid SSR issues
 const ReactQuill = dynamic(() => import('react-quill-new'), {
   ssr: false,
   loading: () => <div className="h-[400px] w-full animate-pulse rounded-md bg-zinc-100" />,
-});
+}) as never as React.ForwardRefExoticComponent<
+  Record<string, unknown> & React.RefAttributes<HTMLDivElement>
+>;
 
 interface EmailTemplateBuilderProps {
   value: string;
@@ -41,53 +43,107 @@ const FORMATS = [
   'image',
 ];
 
-const GUIDE_VARIABLES = [
-  { tag: '{{fullName}}', description: "Contact's full name (Contact Name)" },
-  { tag: '{{firstName}}', description: "Contact's first name" },
-  { tag: '{{lastName}}', description: "Contact's last name" },
-  { tag: '{{email}}', description: "Contact's email address" },
-  { tag: '{{phone}}', description: "Contact's mobile number" },
-  { tag: '{{company}}', description: "Contact's company" },
-  { tag: '{{country}}', description: "Contact's country" },
-  { tag: '{{telephone}}', description: "Contact's telephone number" },
-  { tag: '{{additionalNumber}}', description: "Contact's additional phone number" },
-  { tag: '{{designation}}', description: "Contact's designation" },
-  { tag: '{{department}}', description: "Contact's department" },
-  { tag: '{{category}}', description: "Contact's category" },
-  { tag: '{{city}}', description: "Contact's city" },
-  { tag: '{{leadSource}}', description: "Contact's source (lead source)" },
-  { tag: '{{labels}}', description: "Contact's labels (comma-separated)" },
-  { tag: '{{campaign.name}}', description: "Name of the current campaign" },
+/** Variables that can be dragged into the editor. Drop inserts the {{tag}}
+ *  at the drop position; the tag is replaced with the contact's real value
+ *  when the email is sent. */
+const DRAG_VARIABLES: Array<{ tag: string; label: string }> = [
+  { tag: '{{fullName}}', label: 'Full Name' },
+  { tag: '{{firstName}}', label: 'First Name' },
+  { tag: '{{lastName}}', label: 'Last Name' },
+  { tag: '{{email}}', label: 'Email' },
+  { tag: '{{phone}}', label: 'Phone' },
+  { tag: '{{company}}', label: 'Company' },
+  { tag: '{{country}}', label: 'Country' },
+  { tag: '{{telephone}}', label: 'Telephone' },
+  { tag: '{{additionalNumber}}', label: 'Additional Number' },
+  { tag: '{{designation}}', label: 'Designation' },
+  { tag: '{{department}}', label: 'Department' },
+  { tag: '{{category}}', label: 'Category' },
+  { tag: '{{city}}', label: 'City' },
+  { tag: '{{leadSource}}', label: 'Lead Source' },
+  { tag: '{{labels}}', label: 'Labels' },
+  { tag: '{{campaign.name}}', label: 'Campaign Name' },
 ];
 
 export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderProps) {
   // Ensure we don't render an empty string as undefined in Quill
   const safeValue = useMemo(() => value || '', [value]);
+  const editorHostRef = useRef<HTMLDivElement | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  /** Inserts the dropped variable at the drop position inside the editor. */
+  const insertVariableAtDrop = (tag: string, clientX: number, clientY: number) => {
+    const editorEl = editorHostRef.current?.querySelector('.ql-editor') as HTMLElement | null;
+    if (!editorEl) {
+      onChange(safeValue + `<p>${tag}</p>`);
+      return;
+    }
+
+    // Place the caret where the user dropped, then insert as plain text.
+    const range = document.caretRangeFromPoint?.(clientX, clientY);
+    if (range && editorEl.contains(range.startContainer)) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      document.execCommand('insertText', false, tag);
+    } else {
+      // Drop landed outside any text node: append a paragraph at the end.
+      editorEl.insertAdjacentHTML('beforeend', `<p>${tag}</p>`);
+    }
+
+    onChange(editorEl.innerHTML);
+  };
 
   return (
     <div className="space-y-4">
-      {/* Top Guide for Variables */}
-      <div className="rounded-md border border-zinc-200 bg-zinc-50 p-4">
-        <h4 className="mb-2 text-sm font-semibold text-zinc-800">
-          Template Variables Guide
-        </h4>
-        <p className="mb-3 text-xs text-zinc-600">
-          You can personalize your emails by typing the following tags directly into the editor below. When the email is sent, these tags will be automatically replaced with the contact&apos;s actual information.
+      {/* Draggable variable chips */}
+      <div className="rounded-md border border-zinc-200 bg-zinc-50 p-3">
+        <p className="mb-2 text-xs font-semibold text-zinc-700">
+          Drag a variable into the email to personalize it
         </p>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
-          {GUIDE_VARIABLES.map((variable) => (
-            <div key={variable.tag} className="flex items-start gap-2">
-              <code className="rounded bg-zinc-200 px-1.5 py-0.5 text-[11px] font-medium text-zinc-800">
-                {variable.tag}
-              </code>
-              <span className="text-xs text-zinc-500">{variable.description}</span>
-            </div>
+        <div className="flex flex-wrap gap-1.5">
+          {DRAG_VARIABLES.map((variable) => (
+            <span
+              key={variable.tag}
+              draggable
+              onDragStart={(event) => {
+                event.dataTransfer.setData('text/variable-tag', variable.tag);
+                event.dataTransfer.effectAllowed = 'copy';
+              }}
+              title={variable.tag}
+              className="cursor-grab select-none rounded-full border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 shadow-sm transition-colors hover:border-zinc-400 hover:bg-zinc-100 active:cursor-grabbing"
+            >
+              {variable.label}
+            </span>
           ))}
         </div>
       </div>
 
-      {/* Simple WYSIWYG Editor */}
-      <div className="rounded-md border border-zinc-200 bg-white">
+      {/* WYSIWYG editor wrapped in a drop zone */}
+      <div
+        ref={editorHostRef}
+        className={`rounded-md border-2 bg-white transition-colors ${
+          dragOver ? 'border-emerald-400 bg-emerald-50/30' : 'border-zinc-200'
+        }`}
+        onDragOver={(event) => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+          setDragOver(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+            setDragOver(false);
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragOver(false);
+          const tag = event.dataTransfer.getData('text/variable-tag');
+          if (tag) {
+            insertVariableAtDrop(tag, event.clientX, event.clientY);
+          }
+        }}
+      >
         <style jsx global>{`
           .quill-editor-container .ql-container {
             border-bottom-left-radius: 0.375rem;
@@ -113,7 +169,7 @@ export function EmailTemplateBuilder({ value, onChange }: EmailTemplateBuilderPr
           modules={MODULES}
           formats={FORMATS}
           className="quill-editor-container"
-          placeholder="Start typing your email content here. Use the toolbar above to format text, add links, or insert images. E.g. Hi {{firstName}}, ..."
+          placeholder="Start typing your email content here, or drag a variable from above. E.g. Hi [Full Name], ..."
         />
       </div>
     </div>
