@@ -16,6 +16,7 @@ import { CampaignRecipient, CampaignRecipientSchema } from './schemas/campaign-r
 import { Campaign, CampaignSchema } from './schemas/campaign.schema';
 import { CampaignsController } from './campaigns.controller';
 import { CampaignsService } from './campaigns.service';
+import { PriorityCampaignModule } from './priority/priority-campaign.module';
 import {
   ContactActivity,
   ContactActivitySchema,
@@ -27,6 +28,7 @@ import {
     EmailModule,
     TrackingModule,
     WorkspacesModule,
+    PriorityCampaignModule,
     MongooseModule.forFeature([
       { name: Campaign.name, schema: CampaignSchema },
       { name: CampaignRecipient.name, schema: CampaignRecipientSchema },

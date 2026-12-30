@@ -19,8 +19,10 @@ import { WorkspacesService } from '../workspaces/workspaces.service';
 import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 import { campaignScopeFilter, resolveCampaignScope } from './campaign-access';
 import { CampaignDistributionService } from './campaign-distribution.service';
+import { PriorityCampaignService } from './priority/priority-campaign.service';
 import {
   CAMPAIGN_STOP_REASON_MANUAL,
+  CAMPAIGN_STOP_REASON_PRIORITY,
   CampaignChannel,
   CampaignDistributionStrategy,
   CampaignSendingProfile,
@@ -64,6 +66,7 @@ export class CampaignsService {
     private readonly workspacesService: WorkspacesService,
     private readonly queueService: QueueService,
     private readonly campaignDistributionService: CampaignDistributionService,
+    private readonly priorityCampaignService: PriorityCampaignService,
   ) {}
 
   async create(dto: CreateCampaignDto, authUser: AuthUser): Promise<CampaignResponse> {
@@ -924,6 +927,7 @@ export class CampaignsService {
       status: CampaignStatus.DRAFT,
       sendingProfile: original.sendingProfile ?? CampaignSendingProfile.CUSTOM,
       sendingProfileStartedAt: null,
+      priorityPausedCampaignIds: [],
       timezone: original.timezone ?? 'UTC',
       startAt: null,
       sendingWindowStart: original.sendingWindowStart ?? null,
@@ -1067,6 +1071,10 @@ export class CampaignsService {
       ? Math.max(0, campaign.startAt.getTime() - Date.now())
       : undefined;
 
+    if (campaign.sendingProfile === CampaignSendingProfile.PRIORITY) {
+      await this.priorityCampaignService.pauseOtherCampaigns(campaign._id);
+    }
+
     await this.queueService.enqueueCampaignScheduler(
       {
         campaignId: campaign.id,
@@ -1166,6 +1174,17 @@ export class CampaignsService {
 
         return this.toResponse(campaign);
       }
+    }
+
+    if (
+      campaign.sendingProfile === CampaignSendingProfile.PRIORITY &&
+      campaign.stopReason === CAMPAIGN_STOP_REASON_PRIORITY
+    ) {
+      // Resuming a priority campaign another priority campaign paused:
+      // it keeps its preemption list; nothing to pause here.
+    } else if (campaign.sendingProfile === CampaignSendingProfile.PRIORITY) {
+      // Manually paused priority campaign resuming: pause everyone else again.
+      await this.priorityCampaignService.pauseOtherCampaigns(campaign._id);
     }
 
     const wasCancelled = campaign.status === CampaignStatus.CANCELLED;
@@ -1301,6 +1320,9 @@ export class CampaignsService {
     campaign.status = CampaignStatus.CANCELLED;
     campaign.stoppedAt = new Date();
     campaign.stopReason = CAMPAIGN_STOP_REASON_MANUAL;
+    if (campaign.sendingProfile === CampaignSendingProfile.PRIORITY) {
+      await this.priorityCampaignService.resumePriorityCampaign(campaign._id);
+    }
     return this.toResponse(campaign);
   }
 
@@ -1801,6 +1823,7 @@ export class CampaignsService {
       templateSubject,
       status: campaign.status,
       sendingProfile: campaign.sendingProfile ?? CampaignSendingProfile.CUSTOM,
+      priorityPausedCampaignIds: (campaign.priorityPausedCampaignIds ?? []).map((id) => id.toString()),
       timezone: campaign.timezone,
       startAt: campaign.startAt,
       sendingWindowStart: campaign.sendingWindowStart,

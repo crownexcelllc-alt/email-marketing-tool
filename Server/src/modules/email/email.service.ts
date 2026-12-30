@@ -19,6 +19,7 @@ import {
   CampaignRecipientDocument,
 } from '../campaigns/schemas/campaign-recipient.schema';
 import { Campaign, CampaignDocument } from '../campaigns/schemas/campaign.schema';
+import { PriorityCampaignService } from '../campaigns/priority/priority-campaign.service';
 import { resolveEmailPreset, sendingProfileDay } from '../campaigns/campaign-sending-profile.utils';
 import { Contact, ContactDocument } from '../contacts/schemas/contact.schema';
 import { ContactSubscriptionStatus } from '../contacts/constants/contact.enums';
@@ -117,6 +118,7 @@ export class EmailService {
     private readonly suppressionService: SuppressionService,
     private readonly trackingLinkService: TrackingLinkService,
     private readonly auditService: AuditService,
+    private readonly priorityCampaignService: PriorityCampaignService,
   ) {}
 
   health(): { module: string; status: string; next: string } {
@@ -1555,6 +1557,9 @@ export class EmailService {
         .exec();
 
       if (result.modifiedCount > 0) {
+        if (campaign.sendingProfile === CampaignSendingProfile.PRIORITY) {
+          await this.priorityCampaignService.resumePriorityCampaign(campaignId);
+        }
         this.auditService.record({
           source: ActivityLogSource.SYSTEM,
           level: failed > 0 ? ActivityLogLevel.WARNING : ActivityLogLevel.INFO,

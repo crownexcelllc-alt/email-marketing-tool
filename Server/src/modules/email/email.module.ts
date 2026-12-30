@@ -17,6 +17,7 @@ import { TrackingModule } from '../tracking/tracking.module';
 import { EmailController } from './email.controller';
 import { SendEvent, SendEventSchema } from './schemas/send-event.schema';
 import { EmailService } from './email.service';
+import { PriorityCampaignModule } from '../campaigns/priority/priority-campaign.module';
 import {
   WorkspaceSettings,
   WorkspaceSettingsSchema,
@@ -25,6 +26,7 @@ import { InboxMessage, InboxMessageSchema } from '../inbox/schemas/inbox-message
 
 @Module({
   imports: [
+    PriorityCampaignModule,
     SenderAccountsModule,
     SuppressionModule,
     TrackingModule,

@@ -415,9 +415,12 @@ function WorkspaceCampaignBuilder({
     name: 'sendingProfile',
   }) ?? 'custom';
 
-  const preset = watchedChannel === 'email' && watchedSendingProfile !== 'custom'
-    ? SENDING_PROFILES[watchedSendingProfile]
-    : null;
+  const preset =
+    watchedChannel === 'email' &&
+    watchedSendingProfile !== 'custom' &&
+    watchedSendingProfile !== 'priority'
+      ? SENDING_PROFILES[watchedSendingProfile]
+      : null;
 
   const watchedTimezone = useWatch({
     control: form.control,

@@ -39,6 +39,8 @@ import {
   QUEUE_WORKER_SKIP_WAITING_FOR_READY,
 } from '../queue.constants';
 import { QueueService } from '../queue.service';
+import { PriorityCampaignService } from '../../campaigns/priority/priority-campaign.service';
+import { CampaignSendingProfile } from '../../campaigns/constants/campaign.enums';
 import { AuditService } from '../../audit/audit.service';
 import { ActivityLogLevel, ActivityLogSource } from '../../audit/schemas/activity-log.schema';
 
@@ -73,6 +75,7 @@ export class CampaignSchedulerProcessor extends WorkerHost {
     private readonly workspaceSettingsModel: Model<WorkspaceSettings>,
     private readonly queueService: QueueService,
     private readonly auditService: AuditService,
+    private readonly priorityCampaignService: PriorityCampaignService,
   ) {
     super();
   }
@@ -133,6 +136,33 @@ export class CampaignSchedulerProcessor extends WorkerHost {
       return;
     }
 
+    // A priority campaign waits (re-checks itself) while another priority
+    // campaign is sending; non-priority campaigns are PAUSED, so they never
+    // reach this point.
+    if (campaign.sendingProfile === CampaignSendingProfile.PRIORITY) {
+      const blocker = await this.campaignModel
+        .findOne({
+          workspaceId: campaign.workspaceId,
+          _id: { $ne: campaign._id },
+          sendingProfile: CampaignSendingProfile.PRIORITY,
+          status: CampaignStatus.RUNNING,
+        })
+        .select('_id')
+        .lean()
+        .exec();
+      if (blocker) {
+        await this.queueService.enqueueCampaignScheduler(
+          {
+            campaignId: campaign.id,
+            workspaceId: campaign.workspaceId.toString(),
+          },
+          { delay: 30_000, jobId: `campaign-priority-wait-${campaign.id}` },
+        );
+        return;
+      }
+      await this.priorityCampaignService.pauseOtherCampaigns(campaign._id);
+    }
+
     const recipients = await this.resolveAudienceRecipients(campaign);
     if (!recipients.length) {
       const now = new Date();
@@ -154,6 +184,9 @@ export class CampaignSchedulerProcessor extends WorkerHost {
           },
         )
         .exec();
+      if (campaign.sendingProfile === CampaignSendingProfile.PRIORITY) {
+        await this.priorityCampaignService.resumePriorityCampaign(campaignId);
+      }
       return;
     }
 

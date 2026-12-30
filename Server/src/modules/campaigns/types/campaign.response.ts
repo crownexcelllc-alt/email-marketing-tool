@@ -18,6 +18,7 @@ export interface CampaignResponse {
   templateSubject?: string | null;
   status: CampaignStatus;
   sendingProfile: CampaignSendingProfile;
+  priorityPausedCampaignIds?: string[];
   timezone: string;
   startAt: Date | null;
   sendingWindowStart: string | null;

@@ -16,9 +16,11 @@ import { SuppressionModule } from '../suppression/suppression.module';
 import { Template, TemplateSchema } from '../templates/schemas/template.schema';
 import { WhatsappController } from './whatsapp.controller';
 import { WhatsappService } from './whatsapp.service';
+import { PriorityCampaignModule } from '../campaigns/priority/priority-campaign.module';
 
 @Module({
   imports: [
+    PriorityCampaignModule,
     SenderAccountsModule,
     SuppressionModule,
     MongooseModule.forFeature([

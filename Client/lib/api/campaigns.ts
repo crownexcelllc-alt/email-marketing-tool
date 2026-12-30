@@ -139,7 +139,9 @@ function normalizeCampaign(input: unknown): Campaign {
     templateSubject: getString(record, ['templateSubject']) ?? null,
     status: getString(record, ['status']),
     sendingProfile:
-      record.sendingProfile === 'safe' || record.sendingProfile === 'balanced'
+      record.sendingProfile === 'safe' ||
+      record.sendingProfile === 'balanced' ||
+      record.sendingProfile === 'priority'
         ? record.sendingProfile
         : 'custom',
     timezone: getString(record, ['timezone']),

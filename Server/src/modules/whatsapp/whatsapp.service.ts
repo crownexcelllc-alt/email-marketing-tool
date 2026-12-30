@@ -5,8 +5,10 @@ import { AppException } from '../../common/exceptions/app.exception';
 import {
   CampaignChannel,
   CampaignRecipientStatus,
+  CampaignSendingProfile,
   CampaignStatus,
 } from '../campaigns/constants/campaign.enums';
+import { PriorityCampaignService } from '../campaigns/priority/priority-campaign.service';
 import {
   CampaignRecipient,
   CampaignRecipientDocument,
@@ -85,6 +87,7 @@ export class WhatsappService {
     private readonly sendEventModel: Model<SendEvent>,
     private readonly senderAccountSecretsService: SenderAccountSecretsService,
     private readonly suppressionService: SuppressionService,
+    private readonly priorityCampaignService: PriorityCampaignService,
   ) {}
 
   health(): { module: string; status: string; next: string } {
@@ -807,7 +810,7 @@ export class WhatsappService {
       campaign.status = CampaignStatus.COMPLETED;
       campaign.stats.queuedRecipients = 0;
       campaign.completedAt = now;
-      await this.campaignModel.updateOne(
+      const result = await this.campaignModel.updateOne(
         {
           _id: campaignId,
           status: CampaignStatus.RUNNING,
@@ -820,6 +823,12 @@ export class WhatsappService {
           },
         },
       ).exec();
+      if (
+        result.modifiedCount > 0 &&
+        campaign.sendingProfile === CampaignSendingProfile.PRIORITY
+      ) {
+        await this.priorityCampaignService.resumePriorityCampaign(campaignId);
+      }
     }
   }
 

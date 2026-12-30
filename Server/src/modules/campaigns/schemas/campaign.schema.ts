@@ -126,6 +126,10 @@ export class Campaign {
   @Prop({ type: Date, default: null })
   sendingProfileStartedAt!: Date | null;
 
+  // Campaigns this priority campaign paused; auto-resumed when it finishes.
+  @Prop({ type: [MongooseSchema.Types.ObjectId], ref: 'Campaign', default: [] })
+  priorityPausedCampaignIds!: Types.ObjectId[];
+
   @Prop({ type: Map, of: SchemaFactory.createForClass(BalancedRampProgress) })
   balancedRampBySender?: Map<string, BalancedRampProgress>;
 

@@ -38,6 +38,7 @@ import {
 } from './queue.shared.providers';
 import { QueueController } from './queue.controller';
 import { QueueService } from './queue.service';
+import { PriorityCampaignModule } from '../campaigns/priority/priority-campaign.module';
 
 const queueProcessorProviders = QUEUE_WORKERS_ENABLED
   ? [
@@ -65,6 +66,7 @@ class QueueRuntimeModeReporter implements OnModuleInit {
 @Global()
 @Module({
   imports: [
+    PriorityCampaignModule,
     EmailModule,
     WhatsappModule,
     BullModule.forRootAsync({

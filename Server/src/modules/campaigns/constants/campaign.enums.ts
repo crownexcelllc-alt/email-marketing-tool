@@ -22,6 +22,7 @@ export enum CampaignSendingProfile {
   CUSTOM = 'custom',
   SAFE = 'safe',
   BALANCED = 'balanced',
+  PRIORITY = 'priority',
 }
 
 export const SAFE_CAMPAIGN_SENDING_LIMITS = {
@@ -53,6 +54,7 @@ export enum CampaignRecipientStatus {
 }
 
 export const CAMPAIGN_STOP_REASON_MANUAL = 'manually stopped';
+export const CAMPAIGN_STOP_REASON_PRIORITY = 'paused for priority sending';
 export const CAMPAIGN_STOP_REASON_DAILY_LIMIT = 'daily sending limit reached';
 export const DAILY_LIMIT_FAILURE_PATTERN = /daily sending limit|daily user sending limit exceeded/i;
 

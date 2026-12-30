@@ -22,6 +22,11 @@ export const SENDING_PROFILES = {
     volume: 'Start at 50 per day, add 20 daily, up to 200.',
     pacing: '25/hour · 120–180 seconds apart',
   },
+  priority: {
+    label: 'Priority Sending',
+    volume: 'Pauses every other campaign, sends this one first, then resumes them.',
+    pacing: 'Uses your own daily cap and pacing below',
+  },
 };
 
 export function campaignPauseLabel(campaign: Campaign) {
@@ -33,6 +38,8 @@ export function campaignPauseLabel(campaign: Campaign) {
       return 'Daily sending limit reached';
     case 'circuit breaker triggered':
       return 'Repeated delivery failures';
+    case 'paused for priority sending':
+      return 'Paused for priority sending';
     default:
       return campaign.limitFailedAt || campaign.stopReason === 'system limit reached'
         ? 'Sending limit reached'
@@ -52,7 +59,7 @@ export function CampaignSendingProfilePicker({
   return (
     <fieldset className="@container min-w-0 space-y-2">
       <legend className="text-sm font-semibold text-zinc-900">Sending limits</legend>
-      <div className="grid gap-2 @2xl:grid-cols-3">
+      <div className="grid gap-2 @2xl:grid-cols-4">
         {CAMPAIGN_SENDING_PROFILES.map((profile) => {
           const selected = value === profile;
           const { label, volume, pacing } = SENDING_PROFILES[profile];
@@ -78,7 +85,14 @@ export function CampaignSendingProfilePicker({
           );
         })}
       </div>
-      {value !== 'custom' && (
+      {value === 'priority' && (
+        <p className="text-xs leading-5 text-amber-700" aria-live="polite">
+          Starting this campaign pauses every other running or scheduled campaign in this
+          workspace. They resume automatically when this campaign completes, is cancelled, or
+          fails. Manually paused campaigns are not touched.
+        </p>
+      )}
+      {value !== 'custom' && value !== 'priority' && (
         <p className="text-xs leading-5 text-zinc-600" aria-live="polite">
           Limits apply per sender over a rolling 24 hours. Lower business and sender limits apply.
           {value === 'safe' && dailyCap && dailyCap < 100 && (
@@ -104,6 +118,13 @@ export function CampaignSendingProfileBadge({
 }) {
   const profile = campaign.sendingProfile;
   if (campaign.channel !== 'email' || !profile || profile === 'custom') return null;
+  if (profile === 'priority') {
+    return (
+      <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800">
+        {SENDING_PROFILES.priority.label}
+      </Badge>
+    );
+  }
   return (
     <Badge
       variant="outline"
