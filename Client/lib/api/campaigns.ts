@@ -235,7 +235,11 @@ export async function startCampaign(campaignId: string): Promise<void> {
 
 export interface SendTestEmailInput {
   senderAccountId: string;
-  templateId: string;
+  /** Required unless customHtml is set (custom-message mode). */
+  templateId?: string;
+  /** Written custom message; rendered directly instead of a saved template. */
+  customHtml?: string;
+  customSubject?: string;
   to: string;
   campaignName?: string;
   sampleContactId?: string;

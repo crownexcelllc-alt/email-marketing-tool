@@ -16,6 +16,9 @@ interface CampaignTestEmailCardProps {
   senderAccountId?: string;
   senderLabel?: string;
   templateId?: string;
+  /** Written custom message; when set, the test renders it instead of templateId. */
+  customHtml?: string;
+  customSubject?: string;
   /** Audience contact whose details fill the {{merge tags}}; null = tags render blank. */
   sampleContact: Contact | null;
 }
@@ -32,6 +35,8 @@ export function CampaignTestEmailCard({
   senderAccountId,
   senderLabel,
   templateId,
+  customHtml,
+  customSubject,
   sampleContact,
 }: CampaignTestEmailCardProps) {
   const userEmail = useAuthStore((state) => state.user?.email ?? '');
@@ -39,10 +44,11 @@ export function CampaignTestEmailCard({
   const [isSending, setIsSending] = useState(false);
   const [lastSentTo, setLastSentTo] = useState<string | null>(null);
 
+  const hasCustomBody = Boolean(customHtml?.trim());
   const missing = !senderAccountId
     ? 'Pick a sender account first.'
-    : !templateId
-      ? 'Pick a template first.'
+    : !templateId && !hasCustomBody
+      ? 'Pick a template or write a custom message first.'
       : null;
 
   const handleSend = async () => {
@@ -51,13 +57,15 @@ export function CampaignTestEmailCard({
       toast.error('Enter a valid email address.');
       return;
     }
-    if (!senderAccountId || !templateId) return;
+    if (!senderAccountId || (!templateId && !hasCustomBody)) return;
 
     setIsSending(true);
     try {
       const result = await sendCampaignTestEmail({
         senderAccountId,
-        templateId,
+        templateId: hasCustomBody ? undefined : templateId,
+        customHtml: hasCustomBody ? customHtml : undefined,
+        customSubject: hasCustomBody ? customSubject : undefined,
         to: recipient,
         campaignName,
         sampleContactId: sampleContact?.id,

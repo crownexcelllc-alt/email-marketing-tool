@@ -14,7 +14,10 @@ export const campaignBuilderSchema = z
     createdById: z.string().optional(),
     contactIds: z.array(z.string()).default([]),
     senderAccountIds: z.array(z.string()).min(1, 'Select at least one sender account.'),
-    templateId: z.string().min(1, 'Select a template.'),
+    // Optional: custom-message mode has no saved template until launch, when
+    // the builder turns the written message into a personal template. Template
+    // mode without a pick is blocked in the builder's step validation.
+    templateId: z.string().optional().default(''),
     scheduleMode: z.enum(['now', 'scheduled']),
     sendingProfile: z.enum(CAMPAIGN_SENDING_PROFILES).optional(),
     timezone: z.string().min(1, 'Timezone is required.'),

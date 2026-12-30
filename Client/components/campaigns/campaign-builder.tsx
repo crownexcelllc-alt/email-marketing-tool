@@ -76,7 +76,8 @@ const STEP_FIELDS: string[][] = [
   ['channel'],
   ['targetMode', 'segmentId', 'contactIds', 'categoryName', 'cityName', 'countryName', 'createdById'],
   ['senderAccountIds'],
-  ['templateId'],
+  // Step 5's template requirement depends on messageMode; checked in handleNext.
+  [],
   ['scheduleMode', 'timezone', 'startAt'],
   [],
 ];
@@ -270,7 +271,14 @@ interface CampaignDraft {
   values: CampaignBuilderFormValues;
   currentStep: number;
   activeCampaignId: string | null;
+  messageMode?: 'template' | 'custom';
+  customMessage?: string;
   updatedAt: string;
+}
+
+/** True when the editor holds only empty markup (e.g. "<p><br></p>"). */
+function isCustomMessageEmpty(html: string): boolean {
+  return !html.replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0/g, ' ').trim();
 }
 
 function isDraftEmpty(values: CampaignBuilderFormValues): boolean {
@@ -328,6 +336,9 @@ function WorkspaceCampaignBuilder({
   const [customMessage, setCustomMessage] = useState('');
   const [isCreatingCustomTemplate, setIsCreatingCustomTemplate] = useState(false);
   const hasServerDraftRef = useRef(false);
+  // Personal template created from the custom message, reused across
+  // draft saves / launch while the message text stays unchanged.
+  const customTemplateRef = useRef<{ id: string; key: string } | null>(null);
 
   const [pendingDraft, setPendingDraft] = useState<CampaignDraft | null>(null);
   const [isReadyToSave, setIsReadyToSave] = useState(false);
@@ -474,10 +485,12 @@ function WorkspaceCampaignBuilder({
       values: formValues,
       currentStep,
       activeCampaignId,
+      messageMode,
+      customMessage,
       updatedAt: new Date().toISOString(),
     };
     localStorage.setItem(draftKey, JSON.stringify(draft));
-  }, [formValues, currentStep, activeCampaignId, isReadyToSave, view, draftKey]);
+  }, [formValues, currentStep, activeCampaignId, isReadyToSave, view, draftKey, messageMode, customMessage]);
 
   /**
    * Reads the local unsaved draft and suppresses it when the server already
@@ -527,6 +540,8 @@ function WorkspaceCampaignBuilder({
     if (!canEditCampaigns) return;
     if (!pendingDraft) return;
     form.reset({ ...pendingDraft.values, timezone: getBrowserTimezone() });
+    setMessageMode(pendingDraft.messageMode ?? 'template');
+    setCustomMessage(pendingDraft.customMessage ?? '');
     setCurrentStep(pendingDraft.currentStep);
     setActiveCampaignId(pendingDraft.activeCampaignId);
     setLastLaunchedCampaignId(null);
@@ -539,6 +554,8 @@ function WorkspaceCampaignBuilder({
   const handleStartNewCampaign = () => {
     if (!canEditCampaigns) return;
     form.reset({ ...DEFAULT_CAMPAIGN_VALUES, timezone: getBrowserTimezone() });
+    setMessageMode('template');
+    setCustomMessage('');
     setActiveCampaignId(null);
     setLastLaunchedCampaignId(null);
     setCurrentStep(0);
@@ -873,6 +890,17 @@ function WorkspaceCampaignBuilder({
   );
 
   const handleNext = async () => {
+    // Step 5 (Template): template mode needs a pick; custom mode needs text.
+    if (currentStep === 4) {
+      if (messageMode === 'template' && !form.getValues('templateId')) {
+        toast.error('Pick a template first.');
+        return;
+      }
+      if (messageMode === 'custom' && isCustomMessageEmpty(customMessage)) {
+        toast.error('Write your custom message first.');
+        return;
+      }
+    }
     const fields = STEP_FIELDS[currentStep];
     if (fields.length > 0) {
       const isValid = await form.trigger(fields as never, { shouldFocus: true });
@@ -888,6 +916,27 @@ function WorkspaceCampaignBuilder({
     setCurrentStep((prev) => Math.max(0, prev - 1));
   };
 
+  /** Creates (or reuses) the personal template for the written custom message. */
+  const ensureCustomTemplate = useCallback(async (values: CampaignBuilderFormValues): Promise<string> => {
+    const key = `${values.name.trim() || 'Custom Message'}|${customMessage}`;
+    const cached = customTemplateRef.current;
+    if (cached && cached.key === key) {
+      return cached.id;
+    }
+    const created = await createTemplate({
+      name: `${values.name.trim() || 'Custom Message'} — custom`,
+      type: 'email',
+      subject: values.name.trim() || 'Custom Message',
+      body: customMessage,
+      category: 'general',
+      editorType: 'html',
+      status: 'active',
+    });
+    customTemplateRef.current = { id: created.id, key };
+    setTemplates((prev) => (prev.some((t) => t.id === created.id) ? prev : [created, ...prev]));
+    return created.id;
+  }, [customMessage]);
+
   const handleLaunch = form.handleSubmit(async (values) => {
     if (!canEditCampaigns) return;
     setIsLaunching(true);
@@ -897,28 +946,27 @@ function WorkspaceCampaignBuilder({
     try {
       let resolvedContactIds = values.contactIds;
 
+      // Template mode requires an explicit pick (zod no longer blocks it).
+      if (messageMode === 'template' && !values.templateId) {
+        toast.error('Pick a template first.');
+        setIsLaunching(false);
+        setIsReadyToSave(true);
+        return;
+      }
+
       // Custom-message mode: turn the written message into a personal template
       // and use it for this campaign.
       let effectiveTemplateId = values.templateId;
       if (messageMode === 'custom') {
-        if (!customMessage.trim()) {
-          toast.error('Write a message or pick a template first.');
+        if (isCustomMessageEmpty(customMessage)) {
+          toast.error('Write your custom message first.');
           setIsLaunching(false);
           setIsReadyToSave(true);
           return;
         }
         setIsCreatingCustomTemplate(true);
         try {
-          const created = await createTemplate({
-            name: `${values.name.trim() || 'Custom Message'} — custom`,
-            type: 'email',
-            subject: values.name.trim() || 'Custom Message',
-            body: customMessage,
-            category: 'general',
-            editorType: 'html',
-            status: 'active',
-          });
-          effectiveTemplateId = created.id;
+          effectiveTemplateId = await ensureCustomTemplate(values);
         } catch (error: unknown) {
           toast.error(getErrorMessage(error));
           setIsCreatingCustomTemplate(false);
@@ -1062,11 +1110,22 @@ function WorkspaceCampaignBuilder({
 
       const campaignValues = { ...values };
       delete campaignValues.createdById;
+      // Custom mode: drafts must still reference a valid template (the API
+      // requires an id). Create the personal template from the written
+      // message once instead of borrowing an unrelated saved template.
+      let draftTemplateId = values.templateId || templates[0]?.id || '';
+      if (messageMode === 'custom') {
+        if (isCustomMessageEmpty(customMessage)) {
+          toast.error('Write your custom message first.');
+          setCurrentStep(4);
+          setIsLaunching(false);
+          return;
+        }
+        draftTemplateId = await ensureCustomTemplate(values);
+      }
       const payload = {
         ...campaignValues,
-        // A draft may not have a template yet; the API requires one, so use the
-        // first available as a placeholder when nothing was picked.
-        templateId: values.templateId || templates[0]?.id || '',
+        templateId: draftTemplateId,
         contactIds: resolvedContactIds,
         targetMode:
           values.targetMode === 'category' || values.targetMode === 'city' || values.targetMode === 'country' || values.targetMode === 'creator'
@@ -1129,9 +1188,14 @@ function WorkspaceCampaignBuilder({
 
       const campaignValues = { ...values };
       delete campaignValues.createdById;
+      let draftTemplateId = values.templateId || templates[0]?.id || '';
+      if (messageMode === 'custom') {
+        if (isCustomMessageEmpty(customMessage)) return;
+        draftTemplateId = await ensureCustomTemplate(values);
+      }
       const payload = {
         ...campaignValues,
-        templateId: values.templateId || templates[0]?.id || '',
+        templateId: draftTemplateId,
         contactIds: resolvedContactIds,
         targetMode:
           values.targetMode === 'category' || values.targetMode === 'city' || values.targetMode === 'country' || values.targetMode === 'creator'
@@ -1162,6 +1226,9 @@ function WorkspaceCampaignBuilder({
     templates,
     draftKey,
     loadRecentCampaigns,
+    messageMode,
+    customMessage,
+    ensureCustomTemplate,
   ]);
 
   /** Runs the auto-save once when the builder unmounts (tab switch, route
@@ -1720,7 +1787,13 @@ function WorkspaceCampaignBuilder({
                 size="sm"
                 variant={messageMode === mode ? 'default' : 'ghost'}
                 className={messageMode === mode ? '' : 'text-zinc-400 hover:text-zinc-100'}
-                onClick={() => setMessageMode(mode)}
+                onClick={() => {
+                  setMessageMode(mode);
+                  // Never let a previously picked template leak into custom mode.
+                  if (mode === 'custom') {
+                    form.setValue('templateId', '', { shouldDirty: true });
+                  }
+                }}
               >
                 {mode === 'template' ? 'Use a Template' : 'Write Custom Message'}
               </Button>
@@ -2048,7 +2121,7 @@ function WorkspaceCampaignBuilder({
             </p>
             <p>
               <span className="text-zinc-500">Template:</span>{' '}
-              {selectedTemplate?.name ?? 'No template selected'}
+              {messageMode === 'custom' ? 'Custom message' : (selectedTemplate?.name ?? 'No template selected')}
             </p>
             <p>
               <span className="text-zinc-500">Schedule:</span>{' '}
@@ -2090,7 +2163,9 @@ function WorkspaceCampaignBuilder({
                   }`
                 : undefined
             }
-            templateId={selectedTemplate?.id}
+            templateId={messageMode === 'custom' ? undefined : selectedTemplate?.id}
+            customHtml={messageMode === 'custom' ? customMessage : undefined}
+            customSubject={values.name}
             sampleContact={sampleTestContact}
           />
         )}

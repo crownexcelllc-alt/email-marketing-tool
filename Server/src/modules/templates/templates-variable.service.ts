@@ -47,9 +47,9 @@ export class TemplatesVariableService {
     const unresolvedVariables = new Set<string>();
 
     const rendered = template.replace(
-      /{{\s*([a-zA-Z0-9_.-]+)\s*}}/g,
-      (_match, rawToken: string) => {
-        const token = this.normalizeVariable(rawToken);
+      /{{\s*([a-zA-Z0-9_.-]+)\s*}}|{\s*([a-zA-Z0-9_.-]+)\s*}}/g,
+      (_match, properToken: string, mangledToken: string) => {
+        const token = (properToken ?? mangledToken ?? '').trim();
         if (!token) {
           return '';
         }
@@ -89,11 +89,11 @@ export class TemplatesVariableService {
 
   private extractVariablesFromText(text: string): string[] {
     const variableSet = new Set<string>();
-    const regex = /{{\s*([a-zA-Z0-9_.-]+)\s*}}/g;
+    const regex = /{{\s*([a-zA-Z0-9_.-]+)\s*}}|{\s*([a-zA-Z0-9_.-]+)\s*}}/g;
 
     let match: RegExpExecArray | null = regex.exec(text);
     while (match) {
-      const token = this.normalizeVariable(match[1]);
+      const token = this.normalizeVariable(match[2] ?? match[1]);
       if (token) {
         variableSet.add(token);
       }

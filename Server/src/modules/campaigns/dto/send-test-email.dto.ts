@@ -5,8 +5,20 @@ export class SendTestEmailDto {
   @IsMongoId()
   readonly senderAccountId!: string;
 
+  /** Required unless customHtml is provided (custom-message mode). */
+  @IsOptional()
   @IsMongoId()
-  readonly templateId!: string;
+  readonly templateId?: string;
+
+  /** Written custom message; rendered directly instead of any saved template. */
+  @IsOptional()
+  @IsString()
+  readonly customHtml?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  readonly customSubject?: string;
 
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   @IsEmail()

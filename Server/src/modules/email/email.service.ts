@@ -800,12 +800,26 @@ export class EmailService {
   async sendTestEmail(input: {
     workspaceId: string;
     senderAccountId: string;
-    templateId: string;
+    templateId?: string;
+    customSubject?: string;
+    customHtml?: string;
     to: string;
     campaignName?: string;
     sampleContactId?: string;
   }): Promise<{ status: 'SENT'; to: string; unresolvedVariables: string[] }> {
     const workspaceId = new Types.ObjectId(input.workspaceId);
+
+    // Custom-message mode: the builder sends the written message inline so
+    // the test previews exactly what was typed, never an auto-picked template.
+    const customHtml = input.customHtml?.trim();
+    const hasInlineBody = Boolean(customHtml);
+    if (!hasInlineBody && !input.templateId) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'TEST_EMAIL_BODY_REQUIRED',
+        'Write a message or pick a template first.',
+      );
+    }
 
     const [senderAccount, template, contact] = await Promise.all([
       this.senderAccountModel
@@ -816,7 +830,9 @@ export class EmailService {
         })
         .select('+secrets.smtpPassEncrypted')
         .exec(),
-      this.templateModel.findOne({ _id: new Types.ObjectId(input.templateId), workspaceId }).exec(),
+      input.templateId
+        ? this.templateModel.findOne({ _id: new Types.ObjectId(input.templateId), workspaceId }).exec()
+        : Promise.resolve(null),
       input.sampleContactId
         ? this.contactModel
             .findOne({ _id: new Types.ObjectId(input.sampleContactId), workspaceId })
@@ -831,15 +847,35 @@ export class EmailService {
         'Email sender account not found',
       );
     }
-    if (!template) {
+    if (!template && !hasInlineBody) {
       throw new AppException(HttpStatus.NOT_FOUND, 'TEMPLATE_NOT_FOUND', 'Template not found');
     }
 
-    const rendered = this.renderTemplate({
-      template,
-      contact,
-      campaign: { id: 'test', name: input.campaignName?.trim() || 'Test campaign' },
-    });
+    let rendered;
+    if (hasInlineBody) {
+      // Build a throwaway template-shaped object so the exact same rendering
+      // (contact merge tags, unresolved-variable reporting) applies.
+      const inlineTemplate = {
+        _id: template?._id ?? new Types.ObjectId(),
+        name: template?.name ?? 'Custom message',
+        email: {
+          subject: input.customSubject?.trim() || input.campaignName?.trim() || template?.email?.subject || 'Test campaign',
+          htmlBody: customHtml as string,
+          textBody: (customHtml as string).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
+        },
+      } as unknown as TemplateDocument;
+      rendered = this.renderTemplate({
+        template: inlineTemplate,
+        contact,
+        campaign: { id: 'test', name: input.campaignName?.trim() || 'Test campaign' },
+      });
+    } else {
+      rendered = this.renderTemplate({
+        template: template as TemplateDocument,
+        contact,
+        campaign: { id: 'test', name: input.campaignName?.trim() || 'Test campaign' },
+      });
+    }
 
     try {
       await this.createTransporter(senderAccount).sendMail({

@@ -5,7 +5,9 @@ export interface RenderedEmailContent {
   unresolvedVariables: string[];
 }
 
-const VARIABLE_REGEX = /{{\s*([a-zA-Z0-9_.-]+)\s*}}/g;
+// Accepts both {{company}} and one-brace typo variants like {company}} that
+// the editor used to produce, so raw tags never reach the recipient.
+const VARIABLE_REGEX = /{{\s*([a-zA-Z0-9_.-]+)\s*}}|{\s*([a-zA-Z0-9_.-]+)\s*}}/g;
 
 export const renderEmailTemplateWithContact = (
   subjectTemplate: string,
@@ -98,8 +100,11 @@ const renderText = (
   context: Record<string, unknown>,
 ): { rendered: string; unresolvedVariables: string[] } => {
   const unresolved = new Set<string>();
-  const rendered = template.replace(VARIABLE_REGEX, (full, tokenRaw: string) => {
-    const token = tokenRaw.trim();
+  const rendered = template.replace(VARIABLE_REGEX, (full, properToken: string, mangledToken: string) => {
+    const token = (properToken ?? mangledToken ?? '').trim();
+    if (!token) {
+      return full;
+    }
     const value = resolvePath(context, token);
 
     // Track which variables had no data (for diagnostics / preview warnings)
