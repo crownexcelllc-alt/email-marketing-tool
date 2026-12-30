@@ -2195,9 +2195,9 @@ function WorkspaceCampaignBuilder({
                     }}
                     className="flex cursor-pointer flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4 text-zinc-100 transition-colors hover:bg-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex-row lg:items-center lg:justify-between"
                   >
-                      <div className="space-y-2">
+                      <div className="min-w-0 flex-1 space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-medium">{campaign.name}</p>
+                          <p className="min-w-0 max-w-full truncate text-sm font-medium sm:max-w-[28rem] lg:max-w-[34rem] xl:max-w-[42rem]" title={campaign.name}>{campaign.name}</p>
                           <Badge variant={campaign.channel === 'email' ? 'neutral' : 'warning'}>
                             {campaign.channel}
                           </Badge>
@@ -2218,7 +2218,7 @@ function WorkspaceCampaignBuilder({
                           <span>{formatCampaignTimestamp(campaign.updatedAt ?? campaign.createdAt)}</span>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">
                         {campaign.copyNumber === 0 || !campaign.copyNumber ? (
                           <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800 font-medium">
                             Original
