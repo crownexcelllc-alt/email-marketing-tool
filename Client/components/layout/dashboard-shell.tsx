@@ -41,7 +41,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
         <DashboardSidebar />
         <div className="flex h-screen w-full flex-col overflow-hidden md:pl-72">
           <DashboardHeader />
-          <main className="dashboard-shell-main h-full min-h-0 flex-1 overflow-hidden bg-white p-0">
+          <main className="dashboard-shell-main min-h-0 flex-1 overflow-hidden bg-white p-0">
             {children}
           </main>
         </div>

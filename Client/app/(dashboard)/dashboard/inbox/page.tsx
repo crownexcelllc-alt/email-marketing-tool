@@ -748,7 +748,6 @@ export default function InboxPage() {
 
 
   const [ribbonTab, setRibbonTab] = useState<'home'>('home');
-  const [showBlocked, setShowBlocked] = useState(false);
   const replyRef = useRef<HTMLTextAreaElement | null>(null);
 
   const focusReply = () => {
@@ -818,7 +817,6 @@ export default function InboxPage() {
     { label: 'Drafts', icon: FileText, count: counts.drafts, active: view === 'drafts', run: () => selectView('drafts') },
     { label: 'Sent', icon: Send, count: counts.sent, active: view === 'sent', run: () => selectView('sent') },
     { label: 'Scheduled', icon: Clock, soon: true, active: view === 'scheduled', run: () => selectView('scheduled') },
-    { label: 'Spam', icon: AlertOctagon, soon: true, active: view === 'spam', run: () => selectView('spam') },
   ];
 
   return (
@@ -925,9 +923,9 @@ export default function InboxPage() {
                   <SidebarButton key={item.label} {...item} />
                 ))}
               </SidebarGroup>
-            </div>
 
-            <div className="rounded-xl border border-gray-200 bg-white p-2 shadow-sm">
+              <div className="my-2 border-t border-gray-100" />
+
               <SidebarGroup caption={mailboxLabel}>
                 {RAIL.map((item) => (
                   <SidebarButton
@@ -1060,7 +1058,7 @@ export default function InboxPage() {
           <>
             {/* Mail list */}
             <div
-              className={`${selectedId && isThreadView ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:w-[380px]`}
+              className={`${selectedId && isThreadView ? 'hidden md:flex' : 'flex'} min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:w-[380px]`}
             >
               <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-gray-200 px-3">
                 <div className="flex h-full items-center gap-4">
@@ -1456,28 +1454,6 @@ export default function InboxPage() {
                             className="rounded-md px-2 py-1 font-medium text-rose-600 hover:bg-white"
                           >
                             Delete forever
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {showBlocked && (
-                      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs">
-                        <span className="font-medium text-amber-800">
-                          Images in this message were blocked to keep you safe.
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => toast.success('Sender marked as trusted.')}
-                            className="rounded-md px-2 py-1 font-medium text-gray-700 hover:bg-white"
-                          >
-                            Trust sender
-                          </button>
-                          <button
-                            onClick={() => setShowBlocked(false)}
-                            className="rounded-md px-2 py-1 font-medium text-sky-700 hover:bg-white"
-                          >
-                            Show blocked content
                           </button>
                         </div>
                       </div>
