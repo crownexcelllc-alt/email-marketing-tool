@@ -789,7 +789,6 @@ export default function InboxPage() {
   ];
 
 
-  const [ribbonTab, setRibbonTab] = useState<'home'>('home');
   const replyRef = useRef<HTMLTextAreaElement | null>(null);
 
   const focusReply = () => {
@@ -866,23 +865,6 @@ export default function InboxPage() {
       {/* Ribbon */}
       <header className="flex shrink-0 flex-col bg-white">
         <div className="flex h-11 items-center gap-1 px-3">
-          <h2 className="mr-2 flex items-center gap-1.5 text-base font-semibold text-gray-900">
-            <Mail className="h-4 w-4 text-sky-500" />
-            Mail
-          </h2>
-          {RIBBON_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setRibbonTab(tab.key)}
-              className={`relative h-11 px-3 text-sm transition-colors ${
-                ribbonTab === tab.key ? 'font-semibold text-gray-900' : 'font-medium text-gray-500 hover:text-gray-800'
-              }`}
-            >
-              {tab.label}
-              {ribbonTab === tab.key && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-sky-500" />}
-            </button>
-          ))}
-
           <div className="ml-auto flex items-center gap-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -1655,7 +1637,6 @@ type RibbonDef = {
   disabled?: boolean;
 };
 
-const RIBBON_TABS: { key: 'home'; label: string }[] = [{ key: 'home', label: 'Home' }];
 
 const LETTER_TINTS = {
   danger: { bg: '#fee2e2', fg: '#b91c1c' },
