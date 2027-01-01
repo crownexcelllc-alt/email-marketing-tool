@@ -27,7 +27,7 @@ import { ListThreadsDto } from './dto/list-threads.dto';
 import { ReplyDto } from './dto/reply.dto';
 import { SuggestReplyDto } from './dto/suggest-reply.dto';
 import { fetchReplies } from './imap-fetcher';
-import { isHtmlContent, normalizeInboxText } from './inbox-content.utils';
+import { htmlToPlainText, isHtmlContent, normalizeInboxText } from './inbox-content.utils';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { appendOwnerScope } from '../workspaces/constants/workspace-data-access';
 import { InboxMessage, InboxMessageDocument } from './schemas/inbox-message.schema';
@@ -195,6 +195,11 @@ export class InboxService {
       .select('_id')
       .exec();
 
+    const htmlBody = reply.html && isHtmlContent(reply.html) ? reply.html : null;
+    let textBody = normalizeInboxText(reply.text);
+    if (!textBody.trim() && htmlBody) textBody = htmlToPlainText(htmlBody);
+    if (!textBody.trim() && !htmlBody) textBody = 'This message has no text content.';
+
     try {
       await this.messageModel.create({
         workspaceId,
@@ -210,9 +215,9 @@ export class InboxService {
         fromName: reply.fromName,
         toAddress: reply.toAddress,
         subject: reply.subject,
-        textBody: normalizeInboxText(reply.text),
-        htmlBody: reply.html && isHtmlContent(reply.html) ? reply.html : null,
-        snippet: this.makeSnippet(normalizeInboxText(reply.text)),
+        textBody,
+        htmlBody,
+        snippet: this.makeSnippet(textBody),
         receivedAt: reply.date,
         read: false,
         contactId: contact?._id ?? null,

@@ -68,10 +68,23 @@ export function FeatureRouteGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
+  // Full-height pages (inbox mail client) need the height chain to reach the
+  // page itself, otherwise the inner lists cannot scroll on their own.
+  const isFullHeightRoute =
+    pathname === ROUTES.dashboard.inbox ||
+    pathname === '/dashboard/templates/new' ||
+    /^\/dashboard\/templates\/[a-f\d]{24}(?:\/edit)?$/i.test(pathname);
+
   return (
-    <div className="space-y-4">
+    <div
+      className={
+        isFullHeightRoute
+          ? 'flex h-full min-h-0 flex-col [&>*:last-child]:min-h-0 [&>*:last-child]:flex-1'
+          : 'space-y-4'
+      }
+    >
       {!canEditFeature(user, route.permission) ? (
-        <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+        <div className="shrink-0 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
           View-only access is enabled for this page. Changes and actions that modify business data are unavailable.
         </div>
       ) : null}

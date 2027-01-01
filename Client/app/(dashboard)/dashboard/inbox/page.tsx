@@ -790,10 +790,12 @@ export default function InboxPage() {
 
 
   const replyRef = useRef<HTMLTextAreaElement | null>(null);
+  const messagesRef = useRef<HTMLDivElement | null>(null);
 
   const focusReply = () => {
-    replyRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    replyRef.current?.focus();
+    const list = messagesRef.current;
+    if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+    replyRef.current?.focus({ preventScroll: true });
   };
 
   const archiveThread = (threadId: string) => {
@@ -1461,7 +1463,7 @@ export default function InboxPage() {
                       </div>
                     )}
 
-                    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-gray-50/60 p-4">
+                    <div ref={messagesRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-gray-50/60 p-4">
                       {isThreadLoading ? (
                         <div className="flex items-center justify-center py-16 text-sm text-gray-400">
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading…
@@ -1509,8 +1511,8 @@ export default function InboxPage() {
                                   />
                                 </div>
                               ) : (
-                                <div className="min-h-[240px] whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700">
-                                  {msg.text || msg.snippet}
+                                <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700">
+                                  {msg.text || msg.snippet || 'This message has no text content.'}
                                 </div>
                               )}
                             </article>

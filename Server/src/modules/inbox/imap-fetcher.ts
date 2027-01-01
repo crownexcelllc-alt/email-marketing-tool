@@ -1,5 +1,6 @@
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
+import { htmlToPlainText } from './inbox-content.utils';
 
 /** A prospect reply pulled from a mailbox and parsed into plain fields. */
 export interface FetchedReply {
@@ -64,6 +65,14 @@ export async function fetchReplies(options: FetchRepliesOptions): Promise<Fetche
         const from = parsed.from?.value?.[0];
         const to = Array.isArray(parsed.to) ? parsed.to[0]?.value?.[0] : parsed.to?.value?.[0];
         const rawDate = parsed.date ?? msg.envelope?.date;
+        const html = parsed.html || null;
+        let text = (parsed.text ?? '').trim();
+        if (!text && html) text = htmlToPlainText(html);
+        if (!text && parsed.attachments?.length) {
+          text = `This message has ${parsed.attachments.length} attachment(s): ${parsed.attachments
+            .map((a) => a.filename || 'unnamed')
+            .join(', ')}`;
+        }
         replies.push({
           messageId: parsed.messageId ?? null,
           inReplyTo: parsed.inReplyTo ?? null,
@@ -72,8 +81,8 @@ export async function fetchReplies(options: FetchRepliesOptions): Promise<Fetche
           fromName: from?.name ?? '',
           toAddress: (to?.address ?? '').toLowerCase(),
           subject: parsed.subject ?? '',
-          text: (parsed.text ?? '').trim(),
-          html: parsed.html || null,
+          text,
+          html,
           date: rawDate ? new Date(rawDate) : new Date(),
         });
       }
