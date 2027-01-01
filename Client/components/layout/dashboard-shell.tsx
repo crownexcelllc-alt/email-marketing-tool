@@ -18,6 +18,9 @@ export function DashboardShell({ children }: DashboardShellProps) {
   const isTemplateFullPageView =
     (pathname === '/dashboard/templates/new' && !isLayoutTemplateNewPage) ||
     isTemplateDocumentPage;
+  // Inbox is a full-bleed three-pane mail client: no max-width card, no
+  // page padding, locked viewport height (Outlook-style).
+  const isInboxPage = pathname === '/dashboard/inbox';
   const useFullscreenEditorShell =
     isLayoutTemplateNewPage ||
     /^\/dashboard\/templates\/library\/[^/]+\/use$/.test(
@@ -28,6 +31,20 @@ export function DashboardShell({ children }: DashboardShellProps) {
     return (
       <div className="h-screen overflow-hidden bg-zinc-100 text-zinc-900">
         <main className="h-full min-h-0 overflow-hidden">{children}</main>
+      </div>
+    );
+  }
+
+  if (isInboxPage) {
+    return (
+      <div className="dashboard-shell-root h-screen overflow-hidden bg-white text-zinc-900">
+        <DashboardSidebar />
+        <div className="flex h-screen w-full flex-col overflow-hidden md:pl-72">
+          <DashboardHeader />
+          <main className="dashboard-shell-main h-full min-h-0 flex-1 overflow-hidden bg-white p-0">
+            {children}
+          </main>
+        </div>
       </div>
     );
   }

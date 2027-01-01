@@ -2,22 +2,30 @@
 
 import {
   AlertOctagon,
+  Archive,
+  ArrowDownUp,
   Calendar,
+  CheckSquare,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Eraser,
   FileText,
+  Filter,
   FolderClosed,
+  Forward,
   Inbox,
   Loader2,
   Mail,
-  PenSquare,
+  MailPlus,
   Plus,
   Reply,
+  ReplyAll,
   RotateCcw,
   Search,
   Send,
+  ShieldAlert,
   Sparkles,
   Star,
   Trash2,
@@ -26,7 +34,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { canEditFeature } from '@/lib/constants/permissions';
 import { useAuthStore } from '@/lib/stores/auth-store';
@@ -739,236 +747,365 @@ export default function InboxPage() {
     { key: 'trash', label: 'Trash', icon: Trash2, count: counts.trash },
   ];
 
+
+  const [ribbonTab, setRibbonTab] = useState<'home'>('home');
+  const [showBlocked, setShowBlocked] = useState(false);
+  const replyRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const focusReply = () => {
+    replyRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    replyRef.current?.focus();
+  };
+
+  const archiveThread = (threadId: string) => {
+    if (!canEditInbox) return;
+    assignToFolder(threadId, ARCHIVE_ID);
+    if (selectedId === threadId) closeThread();
+    toast.success('Archived.');
+  };
+
+  const selectedThreadIdsAll = [...selectedThreadIds];
+  const archiveAction = () => {
+    if (!canEditInbox) return;
+    if (selectedThreadIdsAll.length > 0) {
+      setAssign((prev) => {
+        const next = { ...prev };
+        selectedThreadIdsAll.forEach((id) => (next[id] = ARCHIVE_ID));
+        persistAssign(next);
+        return next;
+      });
+      setSelectedThreadIds(new Set());
+      toast.success('Archived.');
+      return;
+    }
+    if (thread) archiveThread(thread.threadId);
+    else toast.message('Open a conversation or select messages to archive.');
+  };
+  const deleteAction = () => {
+    if (!canEditInbox) return;
+    if (selectedThreadIdsAll.length > 0) bulkTrash();
+    else if (thread) moveToTrash(thread.threadId);
+    else toast.message('Open a conversation or select messages to delete.');
+  };
+
+  const NEW_MAIL_ITEMS = [
+    { label: 'Mail', icon: Mail, run: () => openCompose() },
+    { label: 'Event', icon: Calendar, run: () => selectView('calendar') },
+    { label: 'Group', icon: Users, run: () => router.push('/dashboard/contacts') },
+  ];
+
+  const homeActions: RibbonDef[] = [
+    { icon: Trash2, label: 'Delete', onClick: deleteAction, disabled: !canEditInbox },
+    { icon: Archive, label: 'Archive', tone: 'success', onClick: archiveAction, disabled: !canEditInbox },
+    { icon: ShieldAlert, label: 'Report', tone: 'danger', onClick: () => toast.success('Reported as suspicious.') },
+    { icon: Eraser, label: 'Sweep', onClick: () => toast.message('Sweep needs server-side rules.') },
+    { icon: Reply, label: 'Reply', tone: 'purple', onClick: focusReply, disabled: !thread },
+    { icon: ReplyAll, label: 'Reply All', tone: 'purple', onClick: focusReply, disabled: !thread },
+    { icon: Forward, label: 'Forward', tone: 'primary', onClick: focusReply, disabled: !thread },
+  ];
+  const ribbonActions = homeActions;
+
+  const FAVORITES: { label: string; icon: LucideIcon; count?: number; active: boolean; run: () => void }[] = [
+    { label: 'Starred', icon: Star, count: starred.size, active: view === 'inbox' && filter === 'starred', run: () => { setFilter('starred'); selectView('inbox'); } },
+    { label: 'Unread', icon: Mail, count: counts.inboxUnread, active: view === 'inbox' && filter === 'unread', run: () => { setFilter('unread'); selectView('inbox'); } },
+    { label: 'Inbox', icon: Inbox, count: counts.inboxUnread, active: view === 'inbox' && filter === 'all', run: () => { setFilter('all'); selectView('inbox'); } },
+    { label: 'Drafts', icon: FileText, count: counts.drafts, active: view === 'drafts', run: () => selectView('drafts') },
+    { label: 'Sent', icon: Send, count: counts.sent, active: view === 'sent', run: () => selectView('sent') },
+  ];
+
   return (
-    <section className="flex h-full flex-col gap-4">
-      {/* Top bar: title + mailbox dropdown + sync */}
-      <header className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <h2 className="flex items-center gap-2 text-xl font-semibold text-gray-900">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600">
-              <Mail className="h-4 w-4" />
-            </span>
+    <section className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-gray-50">
+      {/* Ribbon */}
+      <header className="flex shrink-0 flex-col bg-white">
+        <div className="flex h-11 items-center gap-1 px-3">
+          <h2 className="mr-2 flex items-center gap-1.5 text-base font-semibold text-gray-900">
+            <Mail className="h-4 w-4 text-sky-500" />
             Mail
           </h2>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
-                {mailboxLabel}
-                <ChevronDown className="h-4 w-4 text-gray-400" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-64">
-              <DropdownMenuLabel>Mailboxes</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => setMailboxFilter('all')}>
-                <Inbox className="mr-2 h-4 w-4" />
-                All inboxes
-              </DropdownMenuItem>
-              {mailboxes.length > 0 && <DropdownMenuSeparator />}
-              {mailboxes.map((m) => (
-                <DropdownMenuItem key={m.id} onClick={() => setMailboxFilter(m.id)}>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm">{m.name}</span>
-                    <span className="truncate text-xs text-gray-500">{m.email}</span>
-                  </span>
+          {RIBBON_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setRibbonTab(tab.key)}
+              className={`relative h-11 px-3 text-sm transition-colors ${
+                ribbonTab === tab.key ? 'font-semibold text-gray-900' : 'font-medium text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              {tab.label}
+              {ribbonTab === tab.key && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-sky-500" />}
+            </button>
+          ))}
+
+          <div className="ml-auto flex items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                  {mailboxLabel}
+                  <ChevronDown className="h-4 w-4 text-gray-400" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuLabel>Mailboxes</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => setMailboxFilter('all')}>
+                  <Inbox className="mr-2 h-4 w-4" />
+                  All inboxes
                 </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                {mailboxes.length > 0 && <DropdownMenuSeparator />}
+                {mailboxes.map((m) => (
+                  <DropdownMenuItem key={m.id} onClick={() => setMailboxFilter(m.id)}>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-sm">{m.name}</span>
+                      <span className="truncate text-xs text-gray-500">{m.email}</span>
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
 
-        {canEditInbox ? <Button onClick={handleSync} disabled={isSyncing}>
-          {isSyncing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-          Sync
-        </Button> : null}
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-gray-200 px-3 py-2 shadow-sm">
+          <div className="flex shrink-0 items-center">
+            <button
+              onClick={() => openCompose()}
+              disabled={!canEditInbox || mailboxes.length === 0}
+              className="inline-flex h-9 items-center gap-2 rounded-l-lg bg-sky-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:opacity-50"
+            >
+              <MailPlus className="h-4 w-4" />
+              New mail
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  disabled={!canEditInbox || mailboxes.length === 0}
+                  className="inline-flex h-9 items-center rounded-r-lg border-l border-sky-500/40 bg-sky-600 px-2 text-white transition-colors hover:bg-sky-700 disabled:opacity-50"
+                  aria-label="More new items"
+                >
+                  <ChevronDown className="h-4 w-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-40">
+                {NEW_MAIL_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <DropdownMenuItem key={item.label} onClick={item.run}>
+                      <Icon className="mr-2 h-4 w-4 text-gray-500" />
+                      {item.label}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          <span className="mx-2 h-10 w-px shrink-0 bg-gray-200" />
+
+          <div className="flex items-center gap-0.5">
+            {ribbonActions.map((action) => (
+              <RibbonButton key={action.label} {...action} />
+            ))}
+          </div>
+        </div>
       </header>
 
       {/* Email client */}
-      <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        {/* Rail */}
-        <aside className="hidden w-56 shrink-0 flex-col border-r border-gray-200 bg-gray-50/70 lg:flex">
-          {canEditInbox ? <div className="p-3">
-            <button
-              onClick={() => openCompose()}
-              disabled={mailboxes.length === 0}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-sky-700 disabled:opacity-50"
-            >
-              <PenSquare className="h-4 w-4" />
-              New message
-            </button>
-          </div> : null}
-
-          <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
-            {RAIL.map((item) => {
-              const Icon = item.icon;
-              const active = view === item.key;
-              return (
-                <button
-                  key={item.key}
-                  onClick={() => selectView(item.key)}
-                  className={`group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
-                    active ? 'bg-sky-500/10 font-semibold text-sky-700' : 'font-medium text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-sky-600' : 'text-gray-400'}`} />
-                  <span className="flex-1">{item.label}</span>
-                  {item.key === 'inbox' && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleSync();
-                      }}
-                      className="rounded p-0.5 text-gray-400 hover:text-sky-600"
-                      aria-label="Sync inbox"
-                    >
-                      <RotateCcw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                    </span>
-                  )}
-                  {item.soon ? (
-                    <span className="rounded-full bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">
-                      Soon
-                    </span>
-                  ) : (
-                    item.count !== undefined &&
-                    item.count > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
-                          item.key === 'inbox' ? 'bg-sky-500 text-white' : 'bg-gray-200 text-gray-600'
-                        }`}
-                      >
-                        {item.count}
-                      </span>
-                    )
-                  )}
-                </button>
-              );
-            })}
-
-            {/* Folders */}
-            <div className="mt-3 flex items-center justify-between px-2.5 pb-1 pt-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Folders</span>
-              {canEditInbox ? <button
-                onClick={() => setCreatingFolder((v) => !v)}
-                className="rounded p-0.5 text-gray-400 hover:text-sky-600"
-                aria-label="New folder"
-              >
-                <Plus className="h-4 w-4" />
-              </button> : null}
+      <div className="flex min-h-0 w-full flex-1 gap-3 overflow-hidden p-3">
+        {/* Sidebar */}
+        <aside className="hidden w-[216px] shrink-0 flex-col gap-3 overflow-y-auto lg:flex">
+            <div className="rounded-xl border border-gray-200 bg-white p-2 shadow-sm">
+              <SidebarGroup caption="Favorites">
+                {FAVORITES.map((item) => (
+                  <SidebarButton key={item.label} {...item} />
+                ))}
+              </SidebarGroup>
             </div>
-            {creatingFolder && (
-              <div className="mb-1 px-1">
-                <input
-                  autoFocus
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') createFolder();
-                    if (e.key === 'Escape') {
-                      setCreatingFolder(false);
-                      setNewFolderName('');
+
+            <div className="rounded-xl border border-gray-200 bg-white p-2 shadow-sm">
+              <SidebarGroup caption={mailboxLabel}>
+                {RAIL.map((item) => (
+                  <SidebarButton
+                    key={item.key}
+                    label={item.label}
+                    icon={item.icon}
+                    count={item.count}
+                    soon={item.soon}
+                    active={view === item.key}
+                    run={() => selectView(item.key)}
+                    trailing={
+                      item.key === 'inbox' ? (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleSync();
+                          }}
+                          className="rounded p-0.5 text-gray-400 hover:text-sky-600"
+                          aria-label="Sync inbox"
+                        >
+                          <RotateCcw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                        </span>
+                      ) : undefined
                     }
-                  }}
-                  placeholder="Folder name…"
-                  className="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-900 outline-none focus:border-sky-400"
+                  />
+                ))}
+
+                <SidebarButton
+                  label="Archive"
+                  icon={Archive}
+                  count={folderCount(ARCHIVE_ID)}
+                  active={view === 'folder' && activeFolderId === ARCHIVE_ID}
+                  run={() => selectView('folder', ARCHIVE_ID)}
                 />
-              </div>
-            )}
-            {folders.length === 0 && !creatingFolder ? (
-              <p className="px-2.5 py-1 text-[11px] text-gray-400">No folders yet.</p>
-            ) : (
-              folders.map((f) => {
-                const active = view === 'folder' && activeFolderId === f.id;
-                return (
-                  <div
+
+                {folders.map((f) => (
+                  <SidebarButton
                     key={f.id}
-                    className={`group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors ${
-                      active ? 'bg-sky-500/10 font-semibold text-sky-700' : 'font-medium text-gray-700 hover:bg-gray-100'
-                    }`}
-                  >
-                    {canEditInbox ? <button
-                      onClick={() => selectView('folder', f.id)}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                    >
-                      <FolderClosed className={`h-4 w-4 shrink-0 ${active ? 'text-sky-600' : 'text-gray-400'}`} />
-                      <span className="truncate">{f.name}</span>
-                    </button> : null}
-                    {folderCount(f.id) > 0 && (
-                      <span className="rounded-full bg-gray-200 px-1.5 py-0.5 text-[11px] font-semibold text-gray-600">
-                        {folderCount(f.id)}
-                      </span>
+                    label={f.name}
+                    icon={FolderClosed}
+                    count={folderCount(f.id)}
+                    active={view === 'folder' && activeFolderId === f.id}
+                    run={() => selectView('folder', f.id)}
+                    onDelete={canEditInbox ? () => deleteFolder(f.id) : undefined}
+                  />
+                ))}
+
+                {canEditInbox && (
+                  <div className="mt-1 px-1">
+                    {creatingFolder ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          createFolder();
+                        }}
+                        className="flex items-center gap-1"
+                      >
+                        <input
+                          autoFocus
+                          value={newFolderName}
+                          onChange={(e) => setNewFolderName(e.target.value)}
+                          onBlur={() => {
+                            if (!newFolderName.trim()) setCreatingFolder(false);
+                          }}
+                          placeholder="Folder name"
+                          className="min-w-0 flex-1 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-xs text-gray-900 outline-none focus:border-sky-400 focus:bg-white"
+                        />
+                        <button type="submit" className="rounded-md p-1 text-sky-600 hover:bg-sky-50" aria-label="Create folder">
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        onClick={() => setCreatingFolder(true)}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-gray-500 hover:bg-gray-100"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        New folder
+                      </button>
                     )}
-                    <button
-                      onClick={() => deleteFolder(f.id)}
-                      className="shrink-0 rounded p-0.5 text-gray-300 opacity-0 hover:text-rose-500 group-hover:opacity-100"
-                      aria-label={`Delete folder ${f.name}`}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
                   </div>
-                );
-              })
-            )}
-
-            {/* Links to other areas */}
-            <div className="mt-3 border-t border-gray-200 pt-2">
-              <button
-                onClick={() => router.push('/dashboard/contacts')}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
-              >
-                <Users className="h-4 w-4 shrink-0 text-gray-400" />
-                <span className="flex-1">Contacts</span>
-              </button>
-              <button
-                onClick={() => selectView('calendar')}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
-                  view === 'calendar'
-                    ? 'bg-sky-500/10 font-semibold text-sky-700'
-                    : 'font-medium text-gray-700 hover:bg-gray-100'
-                }`}
-              >
-                <Calendar
-                  className={`h-4 w-4 shrink-0 ${view === 'calendar' ? 'text-sky-600' : 'text-gray-400'}`}
-                />
-                <span className="flex-1">Calendar</span>
-                <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                  New
-                </span>
-              </button>
+                )}
+              </SidebarGroup>
             </div>
-          </nav>
 
-          <div className="border-t border-gray-200 p-3">
-            <p className="text-[11px] text-gray-400">Replies sync automatically every few minutes.</p>
-          </div>
+            <div className="rounded-xl border border-gray-200 bg-white p-2 shadow-sm">
+              <SidebarGroup caption="Apps">
+                <SidebarButton
+                  label="Contacts"
+                  icon={Users}
+                  active={false}
+                  run={() => router.push('/dashboard/contacts')}
+                />
+                <SidebarButton
+                  label="Calendar"
+                  icon={Calendar}
+                  active={view === 'calendar'}
+                  soon
+                  run={() => selectView('calendar')}
+                />
+              </SidebarGroup>
+            </div>
+
+            <p className="px-1 text-[11px] text-gray-400">Replies sync automatically every few minutes.</p>
         </aside>
 
         {/* Coming-soon views take over the whole content area */}
         {isSoon ? (
           <ComingSoon kind={view} />
         ) : view === 'drafts' ? (
-          <DraftsView
-            drafts={draftPage}
-            total={draftList.length}
-            search={search}
-            onSearch={setSearch}
-            onOpen={(d) => {
-              if (canEditInbox) openCompose(d);
-            }}
-            onDelete={deleteDraft}
-            mailboxName={(id) => mailboxById.get(id)?.email ?? 'inbox'}
-            page={pageSafe}
-            totalPages={totalPages}
-            onPage={setPage}
-          />
+          <div className="flex min-w-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <DraftsView
+              drafts={draftPage}
+              total={draftList.length}
+              search={search}
+              onSearch={setSearch}
+              onOpen={(d) => {
+                if (canEditInbox) openCompose(d);
+              }}
+              onDelete={deleteDraft}
+              mailboxName={(id) => mailboxById.get(id)?.email ?? 'inbox'}
+              page={pageSafe}
+              totalPages={totalPages}
+              onPage={setPage}
+            />
+          </div>
         ) : (
           <>
-            {/* Thread / sent list */}
+            {/* Mail list */}
             <div
-              className={`${selectedId && isThreadView ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col border-r border-gray-200 md:w-[360px]`}
+              className={`${selectedId && isThreadView ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:w-[380px]`}
             >
-              {/* Toolbar */}
-              <div className="shrink-0 space-y-2.5 border-b border-gray-200 p-3">
+              <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-gray-200 px-3">
+                <div className="flex h-full items-center gap-4">
+                  <button
+                    onClick={() => setFilter('all')}
+                    className={`relative h-full text-sm transition-colors ${
+                      filter === 'all' ? 'font-semibold text-gray-900' : 'font-medium text-gray-500 hover:text-gray-800'
+                    }`}
+                  >
+                    Focused
+                    {filter === 'all' && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-sky-500" />}
+                  </button>
+                  <button
+                    onClick={() => setFilter(filter === 'starred' ? 'all' : 'starred')}
+                    className={`relative h-full text-sm transition-colors ${
+                      filter === 'starred' ? 'font-semibold text-gray-900' : 'font-medium text-gray-500 hover:text-gray-800'
+                    }`}
+                  >
+                    Other
+                    {filter === 'starred' && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-sky-500" />}
+                  </button>
+                </div>
+                <div className="flex items-center gap-0.5">
+                  {isThreadView && (
+                    <button
+                      onClick={toggleSelectAll}
+                      className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100"
+                      aria-label="Select all"
+                      title="Select all"
+                    >
+                      <CheckSquare className="h-4 w-4" />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setFilter(filter === 'unread' ? 'all' : 'unread')}
+                    className={`rounded-md p-1.5 transition-colors hover:bg-gray-100 ${filter === 'unread' ? 'text-sky-600' : 'text-gray-500'}`}
+                    aria-label="Filter unread"
+                    title="Filter unread"
+                  >
+                    <Filter className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => setSort((s) => (s === 'newest' ? 'oldest' : 'newest'))}
+                    className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100"
+                    aria-label="Sort"
+                    title={sort === 'newest' ? 'Newest first' : 'Oldest first'}
+                  >
+                    <ArrowDownUp className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="shrink-0 space-y-2 border-b border-gray-200 p-3">
                 <div className="relative">
                   <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                   <input
@@ -985,8 +1122,8 @@ export default function InboxPage() {
                       <button
                         key={c.key}
                         onClick={() => setFilter(c.key)}
-                        className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                          filter === c.key ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                          filter === c.key ? 'bg-sky-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                         }`}
                       >
                         {c.label}
@@ -995,28 +1132,11 @@ export default function InboxPage() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
-                  {isThreadView ? (
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={allPageSelected}
-                        onChange={toggleSelectAll}
-                        className="h-3.5 w-3.5 rounded border-gray-300 accent-sky-600"
-                      />
-                      {activeLength} {activeLength === 1 ? 'item' : 'items'}
-                    </label>
-                  ) : (
-                    <span>
-                      {activeLength} {activeLength === 1 ? 'message' : 'messages'}
-                    </span>
-                  )}
-                  <button
-                    onClick={() => setSort((s) => (s === 'newest' ? 'oldest' : 'newest'))}
-                    className="rounded-md px-1.5 py-0.5 font-medium text-gray-600 hover:bg-gray-100"
-                  >
-                    {sort === 'newest' ? 'Newest first' : 'Oldest first'}
-                  </button>
+                <div className="flex items-center justify-between text-xs text-gray-500">
+                  <span>
+                    {activeLength} {activeLength === 1 ? 'item' : 'items'}
+                  </span>
+                  <span className="font-medium text-gray-600">{sort === 'newest' ? 'Newest first' : 'Oldest first'}</span>
                 </div>
 
                 {canEditInbox && isThreadView && selectedThreadIds.size > 0 && (
@@ -1054,31 +1174,30 @@ export default function InboxPage() {
                   ) : (
                     <ul>
                       {sentPage.map((s) => {
-                        const tint = avatarTint(s.toAddress || s.toName);
+                        const tint = letterTint(s.toName || s.toAddress);
                         const selected = selectedId === s.threadId;
                         return (
-                          <li key={s.id} className="relative border-b border-gray-100">
-                            {selected && <span className="absolute inset-y-0 left-0 w-0.5 bg-sky-500" />}
+                          <li key={s.id} className="relative border-b border-gray-100 last:border-0">
                             <button
                               onClick={() => openThread(s.threadId)}
-                              className={`flex w-full items-start gap-2.5 px-3 py-3 text-left transition-colors ${
+                              className={`flex w-full items-start gap-3 px-3 py-3 text-left transition-colors ${
                                 selected ? 'bg-sky-50' : 'hover:bg-gray-50'
                               }`}
                             >
                               <span
-                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
                                 style={{ backgroundColor: tint.bg, color: tint.fg }}
                               >
                                 {initials(s.toName, s.toAddress)}
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center justify-between gap-2">
-                                  <span className="truncate text-sm font-medium text-gray-700">
+                                  <span className={`truncate text-sm ${selected ? 'font-semibold text-sky-700' : 'font-semibold text-gray-900'}`}>
                                     To: {s.toName || s.toAddress}
                                   </span>
                                   <span className="shrink-0 text-[11px] text-gray-400">{timeAgo(s.sentAt)}</span>
                                 </span>
-                                <span className="block truncate text-xs text-gray-600">{s.subject || '(no subject)'}</span>
+                                <span className="block truncate text-xs font-medium text-sky-600">{s.subject || '(no subject)'}</span>
                                 <span className="mt-0.5 flex items-center gap-1.5">
                                   <span className="min-w-0 flex-1 truncate text-xs text-gray-400">{s.snippet}</span>
                                   {s.aiGenerated && (
@@ -1116,14 +1235,13 @@ export default function InboxPage() {
                   <ul>
                     {threadPage.map((t) => {
                       const unread = t.unreadCount > 0;
-                      const tint = avatarTint(t.prospectEmail || t.prospectName);
+                      const tint = letterTint(t.prospectName || t.prospectEmail);
                       const selected = selectedId === t.threadId;
                       const isStar = starred.has(t.threadId);
                       const isChecked = selectedThreadIds.has(t.threadId);
                       return (
-                        <li key={t.threadId} className="relative border-b border-gray-100">
-                          {selected && <span className="absolute inset-y-0 left-0 w-0.5 bg-sky-500" />}
-                          <div className={`flex items-start gap-2 px-2.5 py-3 transition-colors ${selected ? 'bg-sky-50' : 'hover:bg-gray-50'}`}>
+                        <li key={t.threadId} className="relative border-b border-gray-100 last:border-0">
+                          <div className={`flex items-start gap-2 px-3 py-3 transition-colors ${selected ? 'bg-sky-50' : 'hover:bg-gray-50'}`}>
                             <input
                               type="checkbox"
                               checked={isChecked}
@@ -1132,27 +1250,23 @@ export default function InboxPage() {
                               className="mt-2 h-3.5 w-3.5 shrink-0 rounded border-gray-300 accent-sky-600"
                             />
                             <button
-                              onClick={() => toggleStar(t.threadId)}
-                              className="mt-1.5 shrink-0 text-gray-300 hover:text-amber-500"
-                              aria-label={isStar ? 'Unstar' : 'Star'}
+                              onClick={() => openThread(t.threadId)}
+                              className="flex min-w-0 flex-1 items-start gap-3 text-left"
                             >
-                              <Star className="h-4 w-4" style={isStar ? { fill: '#f59e0b', color: '#f59e0b' } : undefined} />
-                            </button>
-                            <button onClick={() => openThread(t.threadId)} className="flex min-w-0 flex-1 gap-2.5 text-left">
                               <span
-                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
                                 style={{ backgroundColor: tint.bg, color: tint.fg }}
                               >
                                 {initials(t.prospectName, t.prospectEmail)}
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center justify-between gap-2">
-                                  <span className={`truncate text-sm ${unread ? 'font-semibold text-gray-900' : 'font-medium text-gray-700'}`}>
+                                  <span className="truncate text-sm font-semibold text-gray-900">
                                     {t.prospectName || t.prospectEmail}
                                   </span>
                                   <span className="shrink-0 text-[11px] text-gray-400">{timeAgo(t.lastAt)}</span>
                                 </span>
-                                <span className={`block truncate text-xs ${unread ? 'font-medium text-gray-800' : 'text-gray-600'}`}>
+                                <span className={`block truncate text-xs ${unread ? 'font-semibold text-sky-600' : 'font-medium text-gray-700'}`}>
                                   {t.subject || '(no subject)'}
                                 </span>
                                 <span className="mt-0.5 flex items-center gap-1.5">
@@ -1165,6 +1279,13 @@ export default function InboxPage() {
                                   {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" />}
                                 </span>
                               </span>
+                            </button>
+                            <button
+                              onClick={() => toggleStar(t.threadId)}
+                              className="mt-1.5 shrink-0 text-gray-300 hover:text-amber-500"
+                              aria-label={isStar ? 'Unstar' : 'Star'}
+                            >
+                              <Star className="h-4 w-4" style={isStar ? { fill: '#f59e0b', color: '#f59e0b' } : undefined} />
                             </button>
                           </div>
                         </li>
@@ -1203,237 +1324,269 @@ export default function InboxPage() {
             </div>
 
             {/* Reading pane */}
-            <main className={`${selectedId ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col bg-white`}>
+            <main className={`${selectedId ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden`}>
               {!thread ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-sky-50 text-sky-500">
-                    <Mail className="h-8 w-8" />
-                  </div>
-                  <p className="text-sm font-medium text-gray-700">Select a conversation</p>
-                  <p className="max-w-xs text-xs text-gray-400">
-                    Pick a message from the list to read the full thread and reply.
-                  </p>
+                <div className="flex flex-1 items-center justify-center rounded-xl border border-gray-200 bg-white p-10 text-center shadow-sm">
+                  <p className="text-xl font-medium text-gray-400">Select an email to read</p>
                 </div>
               ) : (
                 <>
-                  <div className="shrink-0 border-b border-gray-200 px-4 py-3.5 sm:px-6">
-                    <div className="mb-2 flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+                    <button
+                      onClick={closeThread}
+                      className="-ml-1 rounded-md p-1 text-gray-500 hover:bg-gray-100 md:hidden"
+                      aria-label="Back to list"
+                    >
+                      <ChevronLeft className="h-5 w-5" />
+                    </button>
+                    <h3 className="min-w-0 flex-1 truncate text-base font-semibold text-gray-900">
+                      {thread.subject || '(no subject)'}
+                    </h3>
+
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          className="shrink-0 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                          aria-label="Move to folder"
+                        >
+                          <FolderClosed className="h-5 w-5" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-52">
+                        <DropdownMenuLabel>Move to folder</DropdownMenuLabel>
+                        {folders.length === 0 ? (
+                          <DropdownMenuItem disabled>No folders — create one in the sidebar</DropdownMenuItem>
+                        ) : (
+                          folders.map((f) => (
+                            <DropdownMenuItem key={f.id} onClick={() => assignToFolder(thread.threadId, f.id)}>
+                              <FolderClosed className="mr-2 h-4 w-4" />
+                              {f.name}
+                              {assign[thread.threadId] === f.id && <span className="ml-auto text-xs text-sky-600">✓</span>}
+                            </DropdownMenuItem>
+                          ))
+                        )}
+                        {assign[thread.threadId] && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => assignToFolder(thread.threadId, null)}>
+                              Remove from folder
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+
+                    <button
+                      onClick={() => toggleStar(thread.threadId)}
+                      className="shrink-0 rounded-md p-1 text-gray-300 hover:bg-gray-100 hover:text-amber-500"
+                      aria-label="Star conversation"
+                    >
+                      <Star
+                        className="h-5 w-5"
+                        style={starred.has(thread.threadId) ? { fill: '#f59e0b', color: '#f59e0b' } : undefined}
+                      />
+                    </button>
+
+                    {threadInTrash ? (
                       <button
-                        onClick={closeThread}
-                        className="-ml-1 rounded-md p-1 text-gray-500 hover:bg-gray-100 md:hidden"
-                        aria-label="Back to list"
+                        onClick={() => restoreFromTrash(thread.threadId)}
+                        className="shrink-0 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-emerald-600"
+                        aria-label="Restore from Trash"
                       >
-                        <ChevronLeft className="h-5 w-5" />
+                        <RotateCcw className="h-5 w-5" />
                       </button>
-                      <h3 className="min-w-0 flex-1 truncate text-base font-semibold text-gray-900 sm:text-lg">
-                        {thread.subject || '(no subject)'}
-                      </h3>
-
-                      {/* Move to folder */}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button
-                            className="shrink-0 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                            aria-label="Move to folder"
-                          >
-                            <FolderClosed className="h-5 w-5" />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-52">
-                          <DropdownMenuLabel>Move to folder</DropdownMenuLabel>
-                          {folders.length === 0 ? (
-                            <DropdownMenuItem disabled>No folders — create one in the sidebar</DropdownMenuItem>
-                          ) : (
-                            folders.map((f) => (
-                              <DropdownMenuItem key={f.id} onClick={() => assignToFolder(thread.threadId, f.id)}>
-                                <FolderClosed className="mr-2 h-4 w-4" />
-                                {f.name}
-                                {assign[thread.threadId] === f.id && <span className="ml-auto text-xs text-sky-600">✓</span>}
-                              </DropdownMenuItem>
-                            ))
-                          )}
-                          {assign[thread.threadId] && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onClick={() => assignToFolder(thread.threadId, null)}>
-                                Remove from folder
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-
-                      <button
-                        onClick={() => toggleStar(thread.threadId)}
-                        className="shrink-0 rounded-md p-1 text-gray-300 hover:bg-gray-100 hover:text-amber-500"
-                        aria-label="Star conversation"
-                      >
-                        <Star
-                          className="h-5 w-5"
-                          style={starred.has(thread.threadId) ? { fill: '#f59e0b', color: '#f59e0b' } : undefined}
-                        />
-                      </button>
-
-                      {threadInTrash ? (
-                        <button
-                          onClick={() => restoreFromTrash(thread.threadId)}
-                          className="shrink-0 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-emerald-600"
-                          aria-label="Restore from Trash"
-                        >
-                          <RotateCcw className="h-5 w-5" />
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => moveToTrash(thread.threadId)}
-                          className="shrink-0 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-rose-600"
-                          aria-label="Move to Trash"
-                        >
-                          <Trash2 className="h-5 w-5" />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-                        style={{ backgroundColor: avatarTint(thread.prospectEmail).bg, color: avatarTint(thread.prospectEmail).fg }}
-                      >
-                        {initials(thread.prospectName, thread.prospectEmail)}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-gray-900">
-                          {thread.prospectName || thread.prospectEmail}
-                          <span className="ml-1.5 font-normal text-gray-400">&lt;{thread.prospectEmail}&gt;</span>
-                        </div>
-                        <div className="truncate text-xs text-gray-400">to {activeMailbox?.email ?? 'your inbox'}</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {threadInTrash && (
-                    <div className="flex items-center justify-between gap-2 border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs sm:px-6">
-                      <span className="font-medium text-rose-700">This conversation is in Trash.</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => restoreFromTrash(thread.threadId)}
-                          className="rounded-md px-2 py-1 font-medium text-gray-700 hover:bg-white"
-                        >
-                          Restore
-                        </button>
-                        <button
-                          onClick={() => deleteForever(thread.threadId)}
-                          className="rounded-md px-2 py-1 font-medium text-rose-600 hover:bg-white"
-                        >
-                          Delete forever
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-gray-50/60 p-4 sm:p-6">
-                    {isThreadLoading ? (
-                      <div className="flex items-center justify-center py-16 text-sm text-gray-400">
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading…
-                      </div>
                     ) : (
-                      thread.messages.map((msg) => {
-                        const outgoing = msg.direction === 'outgoing';
-                        const who = outgoing ? 'You' : msg.fromName || msg.fromAddress;
-                        const tint = avatarTint(outgoing ? 'you-sender' : msg.fromAddress || who);
-                        return (
-                          <article
-                            key={msg.id}
-                            className={`rounded-xl border bg-white p-4 shadow-sm ${outgoing ? 'border-sky-100 bg-sky-50/40' : 'border-gray-200'}`}
-                          >
-                            <div className="mb-2 flex items-center gap-2.5">
-                              <span
-                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
-                                style={{ backgroundColor: tint.bg, color: tint.fg }}
-                              >
-                                {outgoing ? 'Y' : initials(msg.fromName, msg.fromAddress)}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="truncate text-sm font-medium text-gray-900">
-                                  {who}
-                                  {msg.aiGenerated && (
-                                    <span className="ml-2 inline-flex items-center gap-1 rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600">
-                                      <Sparkles className="h-2.5 w-2.5" /> AI
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="truncate text-[11px] text-gray-400">
-                                  {outgoing ? `to ${msg.toAddress}` : msg.fromAddress}
-                                </div>
-                              </div>
-                              <span className="shrink-0 text-[11px] text-gray-400">{fullDate(msg.receivedAt)}</span>
-                            </div>
-                            {msg.html ? (
-                              <div className="overflow-hidden rounded-lg border border-gray-100 bg-white">
-                                <iframe
-                                  title={`Email content from ${who}`}
-                                  srcDoc={toPreviewDocument(msg.html)}
-                                  sandbox=""
-                                  referrerPolicy="no-referrer"
-                                  className="h-[520px] w-full bg-white"
-                                />
-                              </div>
-                            ) : (
-                              <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700">
-                                {msg.text || msg.snippet}
-                              </div>
-                            )}
-                          </article>
-                        );
-                      })
+                      <button
+                        onClick={() => moveToTrash(thread.threadId)}
+                        className="shrink-0 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-rose-600"
+                        aria-label="Move to Trash"
+                      >
+                        <Trash2 className="h-5 w-5" />
+                      </button>
                     )}
                   </div>
 
-                  {!threadInTrash && (
-                    <div className="shrink-0 border-t border-gray-200 bg-white p-3 sm:p-4">
-                      <div className="rounded-xl border border-gray-200 focus-within:border-sky-400 focus-within:ring-1 focus-within:ring-sky-200">
-                        <div className="flex items-center gap-2 border-b border-gray-100 px-3 py-2 text-xs text-gray-500">
-                          <Reply className="h-3.5 w-3.5 text-gray-400" />
-                          Reply to <span className="font-medium text-gray-700">{thread.prospectName || thread.prospectEmail}</span>
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                    <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3">
+                      <span
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                        style={{ backgroundColor: letterTint(thread.prospectName || thread.prospectEmail).bg, color: letterTint(thread.prospectName || thread.prospectEmail).fg }}
+                      >
+                        {initials(thread.prospectName, thread.prospectEmail)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-semibold text-gray-900">
+                          {thread.prospectName || thread.prospectEmail}
+                          <span className="ml-1.5 font-normal text-gray-400">&lt;{thread.prospectEmail}&gt;</span>
                         </div>
-                        <textarea
-                          value={body}
-                          onChange={(e) => {
-                            setBody(e.target.value);
-                            setUsedAi(false);
-                          }}
-                          placeholder="Write your reply…"
-                          rows={3}
-                          className="w-full resize-none bg-transparent px-3 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400"
-                        />
-                        <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-                          {canEditInbox ? <Button
-                            variant="outline"
-                            size="sm"
-                            className="border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-                            onClick={handleSuggest}
-                            disabled={!aiEnabled || isSuggesting}
-                            title={aiEnabled ? 'Draft a reply with AI' : 'AI is not configured'}
-                          >
-                            {isSuggesting ? (
-                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            ) : (
-                              <Sparkles className="mr-2 h-4 w-4 text-indigo-500" />
-                            )}
-                            AI draft
-                          </Button> : null}
-                          {canEditInbox ? <Button size="sm" onClick={handleSend} disabled={isSending || !body.trim()}>
-                            {isSending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                            Send
-                          </Button> : null}
+                        <div className="mt-0.5 flex items-center gap-2">
+                          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">
+                            To: {activeMailbox?.email ?? 'your inbox'}
+                          </span>
+                          <span className="truncate text-[11px] text-gray-400">{fullDate(thread.messages[thread.messages.length - 1]?.receivedAt ?? new Date().toISOString())}</span>
                         </div>
                       </div>
-                      {!aiEnabled && (
-                        <p className="mt-1.5 px-1 text-[11px] text-gray-400">
-                          AI drafts are off. Add an <code className="text-gray-500">AI_API_KEY</code> on the server to enable them.
-                        </p>
+                      <div className="flex items-center gap-1">
+                        <ReaderButton icon={Reply} label="Reply" onClick={focusReply} />
+                        <ReaderButton icon={ReplyAll} label="Reply All" onClick={focusReply} />
+                        <ReaderButton icon={Forward} label="Forward" onClick={focusReply} />
+                      </div>
+                    </div>
+
+                    {threadInTrash && (
+                      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs">
+                        <span className="font-medium text-rose-700">This conversation is in Trash.</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => restoreFromTrash(thread.threadId)}
+                            className="rounded-md px-2 py-1 font-medium text-gray-700 hover:bg-white"
+                          >
+                            Restore
+                          </button>
+                          <button
+                            onClick={() => deleteForever(thread.threadId)}
+                            className="rounded-md px-2 py-1 font-medium text-rose-600 hover:bg-white"
+                          >
+                            Delete forever
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {showBlocked && (
+                      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs">
+                        <span className="font-medium text-amber-800">
+                          Images in this message were blocked to keep you safe.
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => toast.success('Sender marked as trusted.')}
+                            className="rounded-md px-2 py-1 font-medium text-gray-700 hover:bg-white"
+                          >
+                            Trust sender
+                          </button>
+                          <button
+                            onClick={() => setShowBlocked(false)}
+                            className="rounded-md px-2 py-1 font-medium text-sky-700 hover:bg-white"
+                          >
+                            Show blocked content
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-gray-50/60 p-4">
+                      {isThreadLoading ? (
+                        <div className="flex items-center justify-center py-16 text-sm text-gray-400">
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading…
+                        </div>
+                      ) : (
+                        thread.messages.map((msg) => {
+                          const outgoing = msg.direction === 'outgoing';
+                          const who = outgoing ? 'You' : msg.fromName || msg.fromAddress;
+                          const tint = avatarTint(outgoing ? 'you-sender' : msg.fromAddress || who);
+                          return (
+                            <article
+                              key={msg.id}
+                              className={`rounded-xl border bg-white p-4 shadow-sm ${outgoing ? 'border-sky-100 bg-sky-50/40' : 'border-gray-200'}`}
+                            >
+                              <div className="mb-2 flex items-center gap-2.5">
+                                <span
+                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
+                                  style={{ backgroundColor: tint.bg, color: tint.fg }}
+                                >
+                                  {outgoing ? 'Y' : initials(msg.fromName, msg.fromAddress)}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate text-sm font-medium text-gray-900">
+                                    {who}
+                                    {msg.aiGenerated && (
+                                      <span className="ml-2 inline-flex items-center gap-1 rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600">
+                                        <Sparkles className="h-2.5 w-2.5" /> AI
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="truncate text-[11px] text-gray-400">
+                                    {outgoing ? `to ${msg.toAddress}` : msg.fromAddress}
+                                  </div>
+                                </div>
+                                <span className="shrink-0 text-[11px] text-gray-400">{fullDate(msg.receivedAt)}</span>
+                              </div>
+                              {msg.html ? (
+                                <div className="overflow-hidden rounded-lg border border-gray-100 bg-white">
+                                  <iframe
+                                    title={`Email content from ${who}`}
+                                    srcDoc={toPreviewDocument(msg.html)}
+                                    sandbox=""
+                                    referrerPolicy="no-referrer"
+                                    className="h-[600px] w-full bg-white"
+                                  />
+                                </div>
+                              ) : (
+                                <div className="min-h-[240px] whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700">
+                                  {msg.text || msg.snippet}
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })
                       )}
                     </div>
-                  )}
+
+                    {!threadInTrash && (
+                      <div className="shrink-0 border-t border-gray-200 bg-white p-3">
+                        <div className="rounded-xl border border-gray-200 focus-within:border-sky-400 focus-within:ring-1 focus-within:ring-sky-200">
+                          <div className="flex items-center gap-2 border-b border-gray-100 px-3 py-2 text-xs text-gray-500">
+                            <Reply className="h-3.5 w-3.5 text-gray-400" />
+                            Reply to <span className="font-medium text-gray-700">{thread.prospectName || thread.prospectEmail}</span>
+                          </div>
+                          <textarea
+                            ref={replyRef}
+                            value={body}
+                            onChange={(e) => {
+                              setBody(e.target.value);
+                              setUsedAi(false);
+                            }}
+                            placeholder="Write your reply…"
+                            rows={3}
+                            className="w-full resize-none bg-transparent px-3 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400"
+                          />
+                          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
+                            {canEditInbox ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                                onClick={handleSuggest}
+                                disabled={!aiEnabled || isSuggesting}
+                                title={aiEnabled ? 'Draft a reply with AI' : 'AI is not configured'}
+                              >
+                                {isSuggesting ? (
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Sparkles className="mr-2 h-4 w-4 text-indigo-500" />
+                                )}
+                                AI draft
+                              </Button>
+                            ) : (
+                              <span />
+                            )}
+                            {canEditInbox ? (
+                              <Button size="sm" onClick={handleSend} disabled={isSending || !body.trim()}>
+                                {isSending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                                Send
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                        {!aiEnabled && (
+                          <p className="mt-1.5 px-1 text-[11px] text-gray-400">
+                            AI drafts are off. Add an <code className="text-gray-500">AI_API_KEY</code> on the server to enable them.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
             </main>
@@ -1441,16 +1594,171 @@ export default function InboxPage() {
         )}
       </div>
 
-      {canEditInbox ? <ComposeDialog
-        open={composeOpen}
-        onOpenChange={setComposeOpen}
-        mailboxes={mailboxes}
-        defaultMailboxId={mailboxFilter === 'all' ? undefined : mailboxFilter}
-        initialDraft={editingDraft}
-        onSent={handleComposeSent}
-        onSaveDraft={handleSaveDraft}
-      /> : null}
+      {canEditInbox ? (
+        <ComposeDialog
+          open={composeOpen}
+          onOpenChange={setComposeOpen}
+          mailboxes={mailboxes}
+          defaultMailboxId={mailboxFilter === 'all' ? undefined : mailboxFilter}
+          initialDraft={editingDraft}
+          onSent={handleComposeSent}
+          onSaveDraft={handleSaveDraft}
+        />
+      ) : null}
     </section>
+  );
+}
+
+const ARCHIVE_ID = '__archive';
+
+type RibbonDef = {
+  icon: LucideIcon;
+  label: string;
+  tone?: RibbonTone;
+  onClick: () => void;
+  disabled?: boolean;
+};
+
+const RIBBON_TABS: { key: 'home'; label: string }[] = [{ key: 'home', label: 'Home' }];
+
+const LETTER_TINTS = {
+  danger: { bg: '#fee2e2', fg: '#b91c1c' },
+  warning: { bg: '#fef3c7', fg: '#b45309' },
+  success: { bg: '#dcfce7', fg: '#15803d' },
+  info: { bg: '#dbeafe', fg: '#1d4ed8' },
+  primary: { bg: '#ede9fe', fg: '#6d28d9' },
+};
+
+function letterTint(name: string): { bg: string; fg: string } {
+  const ch = (name || '').trim().toUpperCase().charCodeAt(0);
+  if (ch >= 65 && ch <= 70) return LETTER_TINTS.danger;
+  if (ch >= 71 && ch <= 76) return LETTER_TINTS.warning;
+  if (ch >= 77 && ch <= 82) return LETTER_TINTS.success;
+  if (ch >= 83 && ch <= 87) return LETTER_TINTS.info;
+  return LETTER_TINTS.primary;
+}
+
+type RibbonTone = 'gray' | 'primary' | 'success' | 'danger' | 'purple' | 'warning';
+
+const TONE_TEXT: Record<RibbonTone, string> = {
+  gray: 'text-gray-600',
+  primary: 'text-sky-600',
+  success: 'text-emerald-600',
+  danger: 'text-rose-600',
+  purple: 'text-violet-600',
+  warning: 'text-amber-500',
+};
+
+function RibbonButton({
+  icon: Icon,
+  label,
+  tone = 'gray',
+  onClick,
+  disabled,
+}: {
+  icon: LucideIcon;
+  label: string;
+  tone?: RibbonTone;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className="flex h-14 min-w-[68px] flex-col items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      <Icon className={`h-5 w-5 ${TONE_TEXT[tone]}`} />
+      <span className="whitespace-nowrap">{label}</span>
+    </button>
+  );
+}
+
+function SidebarGroup({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="truncate px-2 pb-1 pt-1 text-xs font-semibold text-gray-800">{caption}</p>
+      <div className="space-y-0.5">{children}</div>
+    </div>
+  );
+}
+
+function SidebarButton({
+  label,
+  icon: Icon,
+  count,
+  soon,
+  active,
+  run,
+  trailing,
+  onDelete,
+}: {
+  label: string;
+  icon: LucideIcon;
+  count?: number;
+  soon?: boolean;
+  active: boolean;
+  run: () => void;
+  trailing?: ReactNode;
+  onDelete?: () => void;
+}) {
+  return (
+    <div
+      className={`group flex items-center gap-1 rounded-lg pr-1 transition-colors ${
+        active ? 'bg-sky-50' : 'hover:bg-gray-100'
+      }`}
+    >
+      <button onClick={run} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-2 text-left text-sm">
+        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-sky-600' : 'text-gray-400'}`} />
+        <span className={`flex-1 truncate ${active ? 'font-semibold text-sky-700' : 'font-medium text-gray-700'}`}>
+          {label}
+        </span>
+      </button>
+      {trailing}
+      {soon ? (
+        <span className="rounded-full bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">Soon</span>
+      ) : (
+        count !== undefined &&
+        count > 0 && (
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
+              active ? 'bg-sky-500 text-white' : 'bg-gray-200 text-gray-600'
+            }`}
+          >
+            {count}
+          </span>
+        )
+      )}
+      {onDelete && (
+        <button
+          onClick={onDelete}
+          className="shrink-0 rounded p-0.5 text-gray-300 opacity-0 hover:text-rose-500 group-hover:opacity-100"
+          aria-label={`Delete folder ${label}`}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ReaderButton({
+  icon: Icon,
+  label,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50"
+    >
+      <Icon className="h-3.5 w-3.5 text-violet-600" />
+      {label}
+    </button>
   );
 }
 
