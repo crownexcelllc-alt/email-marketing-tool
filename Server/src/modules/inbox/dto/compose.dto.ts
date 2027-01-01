@@ -1,4 +1,4 @@
-import { IsEmail, IsMongoId, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsISO8601, IsMongoId, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 
 /** Start a brand-new conversation: send an email from a connected mailbox. */
@@ -20,4 +20,9 @@ export class ComposeDto {
   @MinLength(1)
   @MaxLength(20_000)
   readonly body!: string;
+
+  /** ISO timestamp to send later. Omit to send immediately. */
+  @IsOptional()
+  @IsISO8601()
+  readonly scheduledFor?: string;
 }

@@ -33,6 +33,7 @@ import { appendOwnerScope } from '../workspaces/constants/workspace-data-access'
 import { InboxMessage, InboxMessageDocument } from './schemas/inbox-message.schema';
 import {
   InboxMessageView,
+  InboxScheduledItem,
   InboxSentItem,
   InboxSyncResult,
   InboxThreadDetail,
@@ -299,7 +300,11 @@ export class InboxService {
     const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
     if (visibleSenderIds && visibleSenderIds.length === 0) return [];
 
-    const filter: Record<string, unknown> = { workspaceId, direction: MessageDirection.OUTGOING };
+    const filter: Record<string, unknown> = {
+      workspaceId,
+      direction: MessageDirection.OUTGOING,
+      scheduledFor: null,
+    };
     if (visibleSenderIds) filter.senderAccountId = { $in: visibleSenderIds };
     const messages = await this.messageModel
       .find(filter)
@@ -491,35 +496,16 @@ export class InboxService {
       );
     }
 
-    const pass = this.secretsService.decrypt(mailbox.secrets.smtpPassEncrypted);
-    const port = mailbox.email.smtpPort ?? 587;
-    const transporter = createTransport({
-      host: mailbox.email.smtpHost,
-      port,
-      secure: mailbox.email.secure ?? port === 465,
-      auth: { user: mailbox.email.smtpUser ?? mailbox.email.email, pass },
-    });
-
     const fromName = mailbox.name || mailbox.email.email;
     const toAddress = dto.to.trim().toLowerCase();
     const subject = dto.subject.trim() || '(no subject)';
     const threadId = this.threadKey(subject, toAddress);
 
-    try {
-      await transporter.sendMail({
-        from: `"${fromName}" <${mailbox.email.email}>`,
-        to: toAddress,
-        subject,
-        text: dto.body,
-      });
-    } catch (error) {
-      throw new AppException(
-        HttpStatus.BAD_GATEWAY,
-        'INBOX_SEND_FAILED',
-        `Could not send the message: ${error instanceof Error ? error.message : 'SMTP error'}`,
-      );
-    } finally {
-      transporter.close();
+    const scheduledFor = dto.scheduledFor ? new Date(dto.scheduledFor) : null;
+    const isFuture = scheduledFor !== null && scheduledFor.getTime() > Date.now();
+
+    if (!isFuture) {
+      await this.sendSmtp(mailbox, toAddress, subject, dto.body);
     }
 
     const stored = await this.messageModel.create({
@@ -538,13 +524,146 @@ export class InboxService {
       subject,
       textBody: dto.body,
       snippet: this.makeSnippet(dto.body),
-      receivedAt: new Date(),
+      // A pending scheduled message stores its due time here until it is sent.
+      receivedAt: isFuture && scheduledFor ? scheduledFor : new Date(),
       read: true,
       contactId: null,
       aiGenerated: false,
+      scheduledFor: isFuture ? scheduledFor : null,
     });
 
+    if (isFuture && scheduledFor) {
+      await this.queue.add(
+        INBOX_JOB_NAMES.SEND_SCHEDULED,
+        { messageId: String(stored._id) },
+        { delay: Math.max(0, scheduledFor.getTime() - Date.now()), jobId: `scheduled-${String(stored._id)}` },
+      );
+    }
+
     return this.toView(stored);
+  }
+
+  /** Lists messages scheduled for later (not yet sent), soonest first. */
+  async listScheduled(authUser: AuthUser): Promise<InboxScheduledItem[]> {
+    const workspaceId = this.resolveWorkspaceId(authUser);
+    const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
+    if (visibleSenderIds && visibleSenderIds.length === 0) return [];
+
+    const filter: Record<string, unknown> = {
+      workspaceId,
+      direction: MessageDirection.OUTGOING,
+      scheduledFor: { $ne: null },
+    };
+    if (visibleSenderIds) filter.senderAccountId = { $in: visibleSenderIds };
+    const rows = await this.messageModel
+      .find(filter)
+      .sort({ scheduledFor: 1 })
+      .limit(200)
+      .exec();
+
+    return rows.map((m) => ({
+      id: String(m._id),
+      threadId: m.threadId,
+      toAddress: m.toAddress,
+      subject: m.subject,
+      snippet: this.makeSnippet(m.snippet),
+      scheduledFor: toIso(m.scheduledFor ?? undefined),
+      senderAccountId: String(m.senderAccountId),
+    }));
+  }
+
+  /** Cancels a scheduled message that has not been sent yet. */
+  async cancelScheduled(authUser: AuthUser, id: string): Promise<{ cancelled: true }> {
+    const workspaceId = this.resolveWorkspaceId(authUser);
+    const visibleSenderIds = await this.visibleSenderIds(workspaceId, authUser);
+    if (!Types.ObjectId.isValid(id)) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'INBOX_SCHEDULED_NOT_FOUND', 'Scheduled message not found.');
+    }
+    const filter: Record<string, unknown> = {
+      _id: new Types.ObjectId(id),
+      workspaceId,
+      direction: MessageDirection.OUTGOING,
+      scheduledFor: { $ne: null },
+    };
+    if (visibleSenderIds) filter.senderAccountId = { $in: visibleSenderIds };
+    const doc = await this.messageModel.findOneAndDelete(filter).exec();
+    if (!doc) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'INBOX_SCHEDULED_NOT_FOUND', 'Scheduled message not found.');
+    }
+    try {
+      await this.queue.remove(`scheduled-${id}`);
+    } catch {
+      // The delayed job may already be running or gone; the doc check below guards.
+    }
+    return { cancelled: true };
+  }
+
+  /**
+   * Sends a scheduled message that has come due. Called by the inbox queue
+   * worker; safe to retry because the doc is only sent while scheduledFor is set.
+   */
+  async sendScheduledMessage(messageId: string): Promise<void> {
+    if (!Types.ObjectId.isValid(messageId)) return;
+    const doc = await this.messageModel
+      .findById(new Types.ObjectId(messageId))
+      .exec();
+    if (!doc || !doc.scheduledFor) return;
+
+    const mailbox = await this.senderModel
+      .findOne({ _id: doc.senderAccountId, workspaceId: doc.workspaceId })
+      .select('+secrets.smtpPassEncrypted')
+      .exec();
+    if (!mailbox?.email?.smtpHost || !mailbox.secrets?.smtpPassEncrypted) {
+      this.logger.warn(`Scheduled message ${messageId} cannot be sent: mailbox has no SMTP.`);
+      return;
+    }
+
+    await this.sendSmtp(mailbox, doc.toAddress, doc.subject, doc.textBody);
+
+    await this.messageModel
+      .updateOne({ _id: doc._id, scheduledFor: { $ne: null } }, { $set: { scheduledFor: null, receivedAt: new Date() } })
+      .exec();
+  }
+
+  /** Sends one plain-text message over the mailbox's SMTP settings. */
+  private async sendSmtp(
+    mailbox: SenderAccountDocument,
+    to: string,
+    subject: string,
+    body: string,
+  ): Promise<void> {
+    if (!mailbox.email) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'MAILBOX_SMTP_MISSING',
+        'The selected mailbox has no SMTP configuration.',
+      );
+    }
+    const pass = this.secretsService.decrypt(mailbox.secrets!.smtpPassEncrypted!);
+    const port = mailbox.email.smtpPort ?? 587;
+    const transporter = createTransport({
+      host: mailbox.email.smtpHost,
+      port,
+      secure: mailbox.email.secure ?? port === 465,
+      auth: { user: mailbox.email.smtpUser ?? mailbox.email.email, pass },
+    });
+    const fromName = mailbox.name || mailbox.email.email;
+    try {
+      await transporter.sendMail({
+        from: `"${fromName}" <${mailbox.email.email}>`,
+        to,
+        subject,
+        text: body,
+      });
+    } catch (error) {
+      throw new AppException(
+        HttpStatus.BAD_GATEWAY,
+        'INBOX_SEND_FAILED',
+        `Could not send the message: ${error instanceof Error ? error.message : 'SMTP error'}`,
+      );
+    } finally {
+      transporter.close();
+    }
   }
 
   /** Drafts an AI reply suggestion for a thread (never sends it). */

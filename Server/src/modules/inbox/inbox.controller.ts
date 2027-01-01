@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permission } from '../../common/constants/permission.enum';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -31,6 +31,17 @@ export class InboxController {
   listSent(@CurrentUser() authUser: AuthUser, @Query('limit') limit?: string) {
     const parsed = limit ? Number.parseInt(limit, 10) : undefined;
     return this.inboxService.listSent(authUser, Number.isFinite(parsed) ? parsed : undefined);
+  }
+
+  @Get('scheduled')
+  listScheduled(@CurrentUser() authUser: AuthUser) {
+    return this.inboxService.listScheduled(authUser);
+  }
+
+  @Delete('scheduled/:id')
+  @RequirePermission(Permission.INBOX, 'edit')
+  cancelScheduled(@CurrentUser() authUser: AuthUser, @Param('id') id: string) {
+    return this.inboxService.cancelScheduled(authUser, id);
   }
 
   @Get('threads/:id')

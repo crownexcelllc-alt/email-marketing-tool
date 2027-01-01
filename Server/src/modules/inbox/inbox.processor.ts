@@ -49,6 +49,10 @@ export class InboxProcessor extends WorkerHost implements OnModuleInit {
         }
         return;
       }
+      case INBOX_JOB_NAMES.SEND_SCHEDULED: {
+        await this.inboxService.sendScheduledMessage(String(job.data?.messageId ?? ''));
+        return;
+      }
       default:
         this.logger.warn(`Unknown inbox job name: ${job.name}`);
     }

@@ -27,6 +27,8 @@ export const INBOX_QUEUE_NAME = 'inbox';
 export const INBOX_JOB_NAMES = {
   /** Repeatable: pull new replies from every connected mailbox. */
   SYNC: 'inbox-sync',
+  /** One-off: send a scheduled message that has come due. */
+  SEND_SCHEDULED: 'inbox-send-scheduled',
 } as const;
 
 /**

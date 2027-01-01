@@ -76,6 +76,14 @@ export class InboxMessage {
   @Prop({ type: Boolean, default: false })
   aiGenerated!: boolean;
 
+  /**
+   * When this outgoing message is due to be sent (scheduled mail only).
+   * `receivedAt` holds the due time while the message is pending; it is
+   * reset to the actual send time once the job runs.
+   */
+  @Prop({ type: Date, default: null, index: true })
+  scheduledFor!: Date | null;
+
   createdAt?: Date;
   updatedAt?: Date;
 }

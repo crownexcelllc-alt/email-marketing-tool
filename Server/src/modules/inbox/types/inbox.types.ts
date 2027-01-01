@@ -54,6 +54,17 @@ export interface InboxSentItem {
   senderAccountId: string;
 }
 
+/** A scheduled (not yet sent) outgoing message. */
+export interface InboxScheduledItem {
+  id: string;
+  threadId: string;
+  toAddress: string;
+  subject: string;
+  snippet: string;
+  scheduledFor: string;
+  senderAccountId: string;
+}
+
 /** Result of running a mailbox sync. */
 export interface InboxSyncResult {
   mailboxesChecked: number;

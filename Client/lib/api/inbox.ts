@@ -53,6 +53,16 @@ export interface InboxSentItem {
   senderAccountId: string;
 }
 
+export interface InboxScheduledItem {
+  id: string;
+  threadId: string;
+  toAddress: string;
+  subject: string;
+  snippet: string;
+  scheduledFor: string;
+  senderAccountId: string;
+}
+
 export interface InboxSyncResult {
   mailboxesChecked: number;
   mailboxesFailed: number;
@@ -80,6 +90,14 @@ export async function getThread(threadId: string): Promise<InboxThreadDetail> {
 
 export async function listSent(limit = 100): Promise<InboxSentItem[]> {
   return apiRequest({ method: 'GET', url: `/inbox/sent?limit=${limit}` });
+}
+
+export async function listScheduled(): Promise<InboxScheduledItem[]> {
+  return apiRequest({ method: 'GET', url: '/inbox/scheduled' });
+}
+
+export async function cancelScheduled(id: string): Promise<{ cancelled: true }> {
+  return apiRequest({ method: 'DELETE', url: `/inbox/scheduled/${encodeURIComponent(id)}` });
 }
 
 export async function syncInbox(): Promise<InboxSyncResult> {
@@ -114,6 +132,7 @@ export async function composeMessage(payload: {
   to: string;
   subject: string;
   body: string;
+  scheduledFor?: string;
 }): Promise<InboxMessageView> {
   return apiRequest<InboxMessageView, typeof payload>({
     method: 'POST',

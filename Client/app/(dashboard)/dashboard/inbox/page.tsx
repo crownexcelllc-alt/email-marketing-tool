@@ -50,13 +50,16 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { HttpClientError } from '@/lib/api/errors';
 import {
+  cancelScheduled,
   getAiStatus,
   getThread,
+  listScheduled,
   listSent,
   listThreads,
   sendReply,
   suggestReply,
   syncInbox,
+  type InboxScheduledItem,
   type InboxSentItem,
   type InboxThreadDetail,
   type InboxThreadSummary,
@@ -179,11 +182,6 @@ function avatarTint(seed: string): { bg: string; fg: string } {
 }
 
 const SOON: Record<string, { icon: LucideIcon; title: string; blurb: string }> = {
-  scheduled: {
-    icon: Clock,
-    title: 'Scheduled send is coming soon',
-    blurb: 'Queue a message to go out later. This needs the delayed-send service on the server — ask to turn it on and it lands here.',
-  },
   spam: {
     icon: AlertOctagon,
     title: 'Spam folder is coming soon',
@@ -206,6 +204,8 @@ export default function InboxPage() {
   const [mailboxes, setMailboxes] = useState<EmailSenderAccount[]>([]);
   const [sent, setSent] = useState<InboxSentItem[]>([]);
   const [sentLoading, setSentLoading] = useState(false);
+  const [scheduled, setScheduled] = useState<InboxScheduledItem[]>([]);
+  const [scheduledLoading, setScheduledLoading] = useState(false);
 
   // Navigation
   const [view, setView] = useState<MailView>('inbox');
@@ -289,10 +289,22 @@ export default function InboxPage() {
     }
   }, []);
 
+  const loadScheduled = useCallback(async () => {
+    setScheduledLoading(true);
+    try {
+      setScheduled(await listScheduled());
+    } catch {
+      // Scheduled list is best-effort; keep the current list on error.
+    } finally {
+      setScheduledLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadThreads();
     void loadSent();
-  }, [loadThreads, loadSent]);
+    void loadScheduled();
+  }, [loadThreads, loadSent, loadScheduled]);
 
   useEffect(() => {
     getSenderAccounts('email')
@@ -323,6 +335,7 @@ export default function InboxPage() {
         if (unread > prevUnreadRef.current) toast.message('New reply received');
         prevUnreadRef.current = unread;
         setThreads(fresh);
+        setScheduled(await listScheduled());
 
         const openId = selectedIdRef.current;
         if (openId) {
@@ -538,6 +551,7 @@ export default function InboxPage() {
     setEditingDraft(null);
     void loadThreads();
     void loadSent();
+    void loadScheduled();
   };
 
   const handleSaveDraft = (fields: ComposeFields) => {
@@ -559,6 +573,17 @@ export default function InboxPage() {
       persistDrafts(next);
       return next;
     });
+  };
+
+  const handleCancelScheduled = async (id: string) => {
+    if (!canEditInbox) return;
+    try {
+      await cancelScheduled(id);
+      setScheduled((prev) => prev.filter((s) => s.id !== id));
+      toast.success('Scheduled message cancelled.');
+    } catch (error) {
+      toast.error(error instanceof HttpClientError ? error.message : 'Could not cancel the scheduled message.');
+    }
   };
 
   // --- Derived data ---
@@ -592,9 +617,10 @@ export default function InboxPage() {
       inboxTotal: inboxThreads.length,
       drafts: drafts.length,
       sent: sent.length,
+      scheduled: scheduled.length,
       trash: [...trashed].filter((id) => !deleted.has(id)).length,
     }),
-    [inboxThreads, drafts, sent, trashed, deleted],
+    [inboxThreads, drafts, sent, scheduled, trashed, deleted],
   );
 
   const folderCount = useCallback(
@@ -666,6 +692,22 @@ export default function InboxPage() {
     });
   }, [drafts, mailboxFilter, q, sort]);
 
+  const scheduledList = useMemo(() => {
+    let list = scheduled.filter((s) => mailboxFilter === 'all' || s.senderAccountId === mailboxFilter);
+    if (q) {
+      list = list.filter(
+        (s) =>
+          s.toAddress.toLowerCase().includes(q) ||
+          s.subject.toLowerCase().includes(q) ||
+          s.snippet.toLowerCase().includes(q),
+      );
+    }
+    return [...list].sort((a, b) => {
+      const d = new Date(b.scheduledFor).getTime() - new Date(a.scheduledFor).getTime();
+      return sort === 'newest' ? -d : d;
+    });
+  }, [scheduled, mailboxFilter, q, sort]);
+
   const activeLength =
     view === 'sent' ? sentList.length : view === 'drafts' ? draftList.length : threadList.length;
   const totalPages = Math.max(1, Math.ceil(activeLength / PAGE_SIZE));
@@ -680,7 +722,7 @@ export default function InboxPage() {
     mailboxFilter === 'all' ? 'All inboxes' : (mailboxById.get(mailboxFilter)?.name ?? 'Mailbox');
   const isThreadView = view === 'inbox' || view === 'folder' || view === 'trash';
   const showChips = view === 'inbox' || view === 'folder';
-  const isSoon = view === 'scheduled' || view === 'spam' || view === 'calendar';
+  const isSoon = view === 'spam' || view === 'calendar';
   const threadInTrash = thread ? trashed.has(thread.threadId) : false;
 
   // Bulk selection (thread views only).
@@ -816,7 +858,7 @@ export default function InboxPage() {
     { label: 'Inbox', icon: Inbox, count: counts.inboxTotal, active: view === 'inbox' && filter === 'all', run: () => { setFilter('all'); selectView('inbox'); } },
     { label: 'Drafts', icon: FileText, count: counts.drafts, active: view === 'drafts', run: () => selectView('drafts') },
     { label: 'Sent', icon: Send, count: counts.sent, active: view === 'sent', run: () => selectView('sent') },
-    { label: 'Scheduled', icon: Clock, soon: true, active: view === 'scheduled', run: () => selectView('scheduled') },
+    { label: 'Scheduled', icon: Clock, count: counts.scheduled, active: view === 'scheduled', run: () => selectView('scheduled') },
   ];
 
   return (
@@ -1037,6 +1079,16 @@ export default function InboxPage() {
         {/* Coming-soon views take over the whole content area */}
         {isSoon ? (
           <ComingSoon kind={view} />
+        ) : view === 'scheduled' ? (
+          <div className="flex min-w-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <ScheduledView
+              items={scheduledList}
+              loading={scheduledLoading}
+              mailboxName={(id) => mailboxById.get(id)?.email ?? 'inbox'}
+              canEdit={canEditInbox}
+              onCancel={(id) => void handleCancelScheduled(id)}
+            />
+          </div>
         ) : view === 'drafts' ? (
           <div className="flex min-w-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
             <DraftsView
@@ -1767,7 +1819,7 @@ function EmptyState({ icon: Icon, title, blurb }: { icon: LucideIcon; title: str
 }
 
 function ComingSoon({ kind }: { kind: string }) {
-  const info = SOON[kind] ?? SOON.scheduled;
+  const info = SOON[kind] ?? SOON.spam;
   const Icon = info.icon;
   return (
     <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
@@ -1776,6 +1828,85 @@ function ComingSoon({ kind }: { kind: string }) {
       </div>
       <p className="text-base font-semibold text-gray-900">{info.title}</p>
       <p className="max-w-sm text-sm text-gray-500">{info.blurb}</p>
+    </div>
+  );
+}
+
+function ScheduledView({
+  items,
+  loading,
+  mailboxName,
+  canEdit,
+  onCancel,
+}: {
+  items: InboxScheduledItem[];
+  loading: boolean;
+  mailboxName: (id: string) => string;
+  canEdit: boolean;
+  onCancel: (id: string) => void;
+}) {
+  return (
+    <div className="flex w-full min-w-0 flex-1 flex-col">
+      <div className="shrink-0 space-y-2.5 border-b border-gray-200 p-3">
+        <div className="relative">
+          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <input
+            disabled
+            placeholder="Scheduled messages"
+            className="w-full cursor-default rounded-lg border border-gray-200 bg-gray-50 py-2 pl-8 pr-3 text-sm text-gray-500 outline-none"
+          />
+        </div>
+        <div className="text-xs text-gray-500">
+          {items.length} scheduled {items.length === 1 ? 'message' : 'messages'}
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {loading && items.length === 0 ? (
+          <ListLoading />
+        ) : items.length === 0 ? (
+          <EmptyState
+            icon={Clock}
+            title="Nothing scheduled"
+            blurb="In New message, pick a future time under “Send later” and the email will appear here."
+          />
+        ) : (
+          <ul>
+            {items.map((item) => (
+              <li
+                key={item.id}
+                className="group flex items-start gap-2.5 border-b border-gray-100 px-3 py-3 hover:bg-gray-50"
+              >
+                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-50 text-sky-600">
+                  <Clock className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium text-gray-800">
+                      To: {item.toAddress}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                      Scheduled
+                    </span>
+                  </div>
+                  <div className="truncate text-xs text-gray-600">{item.subject || '(no subject)'}</div>
+                  <div className="truncate text-xs text-gray-400">
+                    Sends {fullDate(item.scheduledFor)} · from {mailboxName(item.senderAccountId)}
+                  </div>
+                </div>
+                {canEdit ? (
+                  <button
+                    onClick={() => onCancel(item.id)}
+                    className="mt-1 shrink-0 rounded border border-gray-200 px-2 py-1 text-[11px] font-medium text-gray-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    Cancel
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

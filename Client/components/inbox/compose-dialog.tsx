@@ -1,6 +1,6 @@
 'use client';
 
-import { FileText, Loader2, Send } from 'lucide-react';
+import { Clock, FileText, Loader2, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -57,6 +57,7 @@ export function ComposeDialog({
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
+  const [scheduleAt, setScheduleAt] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -74,22 +75,27 @@ export function ComposeDialog({
     setTo(initialDraft?.to ?? '');
     setSubject(initialDraft?.subject ?? '');
     setBody(initialDraft?.body ?? '');
+    setScheduleAt('');
   }, [open, defaultMailboxId, mailboxes, initialDraft]);
 
-  const canSend = Boolean(from) && to.trim().length > 0 && body.trim().length > 0 && !sending;
+  const scheduleMs = scheduleAt ? new Date(scheduleAt).getTime() : NaN;
+  const scheduleInvalid = Boolean(scheduleAt) && (!Number.isFinite(scheduleMs) || scheduleMs <= Date.now());
+  const canSend = Boolean(from) && to.trim().length > 0 && body.trim().length > 0 && !sending && !scheduleInvalid;
   const hasContent = to.trim().length > 0 || subject.trim().length > 0 || body.trim().length > 0;
 
   const handleSend = async () => {
     if (!canSend) return;
     setSending(true);
     try {
+      const scheduledFor = Number.isFinite(scheduleMs) ? new Date(scheduleMs).toISOString() : undefined;
       await composeMessage({
         senderAccountId: from,
         to: to.trim(),
         subject: subject.trim(),
         body: body.trim(),
+        scheduledFor,
       });
-      toast.success('Message sent.');
+      toast.success(scheduledFor ? 'Message scheduled.' : 'Message sent.');
       onSent?.();
       onOpenChange(false);
     } catch (error) {
@@ -170,6 +176,33 @@ export function ComposeDialog({
               placeholder="Write your message…"
               className="w-full resize-none rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:border-sky-400"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="flex items-center gap-1.5 text-gray-700">
+              <Clock className="h-3.5 w-3.5 text-gray-400" />
+              Send later <span className="font-normal text-gray-400">(optional)</span>
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                type="datetime-local"
+                value={scheduleAt}
+                min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
+                onChange={(e) => setScheduleAt(e.target.value)}
+              />
+              {scheduleAt ? (
+                <button
+                  type="button"
+                  onClick={() => setScheduleAt('')}
+                  className="shrink-0 text-xs text-gray-500 underline hover:text-gray-800"
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
+            {scheduleInvalid ? (
+              <p className="text-xs text-rose-600">Pick a time in the future.</p>
+            ) : null}
           </div>
         </div>
 
