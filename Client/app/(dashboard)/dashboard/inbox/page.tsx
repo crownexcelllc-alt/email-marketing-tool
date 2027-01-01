@@ -781,14 +781,6 @@ export default function InboxPage() {
     { key: 'starred', label: 'Starred' },
   ];
 
-  const RAIL: { key: MailView; label: string; icon: LucideIcon; count?: number; soon?: boolean }[] = [
-    { key: 'inbox', label: 'Inbox', icon: Inbox, count: counts.inboxTotal },
-    { key: 'drafts', label: 'Drafts', icon: FileText, count: counts.drafts },
-    { key: 'sent', label: 'Sent', icon: Send, count: counts.sent },
-    { key: 'trash', label: 'Trash', icon: Trash2, count: counts.trash },
-  ];
-
-
   const replyRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
 
@@ -854,6 +846,7 @@ export default function InboxPage() {
     { label: 'Drafts', icon: FileText, count: counts.drafts, active: view === 'drafts', run: () => selectView('drafts') },
     { label: 'Sent', icon: Send, count: counts.sent, active: view === 'sent', run: () => selectView('sent') },
     { label: 'Scheduled', icon: Clock, count: counts.scheduled, active: view === 'scheduled', run: () => selectView('scheduled') },
+    { label: 'Trash', icon: Trash2, count: counts.trash, active: view === 'trash', run: () => selectView('trash') },
   ];
 
   return (
@@ -912,26 +905,13 @@ export default function InboxPage() {
         {/* Sidebar */}
         <aside className="hidden w-[216px] shrink-0 flex-col gap-3 overflow-y-auto lg:flex">
             <div className="rounded-xl border border-gray-200 bg-white p-2 shadow-sm">
-              <SidebarGroup caption="Favorites">
+              <SidebarGroup>
                 {FAVORITES.map((item) => (
-                  <SidebarButton key={item.label} {...item} />
-                ))}
-              </SidebarGroup>
-
-              <div className="my-2 border-t border-gray-100" />
-
-              <SidebarGroup caption={mailboxLabel}>
-                {RAIL.map((item) => (
                   <SidebarButton
-                    key={item.key}
-                    label={item.label}
-                    icon={item.icon}
-                    count={item.count}
-                    soon={item.soon}
-                    active={view === item.key}
-                    run={() => selectView(item.key)}
+                    key={item.label}
+                    {...item}
                     trailing={
-                      item.key === 'inbox' ? (
+                      item.label === 'Inbox' ? (
                         <span
                           role="button"
                           tabIndex={0}
@@ -948,6 +928,8 @@ export default function InboxPage() {
                     }
                   />
                 ))}
+
+                <div className="my-2 border-t border-gray-100" />
 
                 <SidebarButton
                   label="Archive"
@@ -1661,10 +1643,12 @@ function RibbonButton({
   );
 }
 
-function SidebarGroup({ caption, children }: { caption: string; children: ReactNode }) {
+function SidebarGroup({ caption, children }: { caption?: string; children: ReactNode }) {
   return (
     <div>
-      <p className="truncate px-2 pb-1 pt-1 text-xs font-semibold text-gray-800">{caption}</p>
+      {caption ? (
+        <p className="truncate px-2 pb-1 pt-1 text-xs font-semibold text-gray-800">{caption}</p>
+      ) : null}
       <div className="space-y-0.5">{children}</div>
     </div>
   );
