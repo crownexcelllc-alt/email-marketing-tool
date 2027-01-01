@@ -422,12 +422,18 @@ export function CampaignHistoryDetailsPanel({
                   </div>
                   <div>
                     <div className="text-[11px] font-bold text-amber-300">
-                      {status === 'paused' ? `${limitLabel} (Paused)` : limitLabel}
+                      {status === 'paused'
+                        ? `${limitLabel} (Paused)`
+                        : isLimitStopReason
+                          ? limitLabel
+                          : 'Limit Reached'}
                     </div>
                     <div className="text-[10px] text-zinc-400 mt-0.5">{formatDateTime(campaign.limitFailedAt)}</div>
-                    <div className="text-[9px] text-amber-400/80 italic mt-0.5">
-                      {isHourlyLimitStopReason ? 'Rolling hourly sender limit reached' : 'Rolling daily sender limit reached'}
-                    </div>
+                    {isLimitStopReason && (
+                      <div className="text-[9px] text-amber-400/80 italic mt-0.5">
+                        {isHourlyLimitStopReason ? 'Rolling hourly sender limit reached' : 'Rolling daily sender limit reached'}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -498,8 +504,8 @@ export function CampaignHistoryDetailsPanel({
                   </div>
                 </div>
               )}
-              {/* Event: Resent */}
-              {campaign.resentAt && (
+              {/* Event: Resent (skip when it is the same moment as the new run's start) */}
+              {campaign.resentAt && campaign.resentAt !== campaign.startedAt && (
                 <div className="flex-1 flex gap-2.5 items-start">
                   <div className="flex flex-col items-center shrink-0">
                     <div className="w-5 h-5 rounded-full bg-indigo-500/20 border border-indigo-400 flex items-center justify-center text-indigo-400 text-[10px] font-bold">

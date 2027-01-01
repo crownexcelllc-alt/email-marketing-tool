@@ -1392,6 +1392,10 @@ export class CampaignsService {
           $set: {
             status: CampaignStatus.RUNNING,
             stats: updatedStats,
+            // A resend is a new run: clear the previous run's timeline
+            // (startedAt = this resend, limitFailedAt = old limit pause,
+            // completedAt = old completion) so History Details does not show
+            // the old limit/complete times for the new run.
             startedAt: now,
             stoppedAt: null,
             stopReason: null,
