@@ -858,8 +858,25 @@ export default function InboxPage() {
     <section className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-gray-50">
       {/* Ribbon */}
       <header className="flex shrink-0 flex-col bg-white">
-        <div className="flex h-11 items-center gap-1 px-3">
-          <div className="ml-auto flex items-center gap-2">
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-gray-200 px-3 py-2 shadow-sm">
+          <button
+            onClick={() => openCompose()}
+            disabled={!canEditInbox || mailboxes.length === 0}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-sky-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:opacity-50"
+          >
+            <MailPlus className="h-4 w-4" />
+            New mail
+          </button>
+
+          <span className="mx-2 h-10 w-px shrink-0 bg-gray-200" />
+
+          <div className="flex items-center gap-0.5">
+            {ribbonActions.map((action) => (
+              <RibbonButton key={action.label} {...action} />
+            ))}
+          </div>
+
+          <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
@@ -884,25 +901,6 @@ export default function InboxPage() {
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-gray-200 px-3 py-2 shadow-sm">
-          <button
-            onClick={() => openCompose()}
-            disabled={!canEditInbox || mailboxes.length === 0}
-            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-sky-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:opacity-50"
-          >
-            <MailPlus className="h-4 w-4" />
-            New mail
-          </button>
-
-          <span className="mx-2 h-10 w-px shrink-0 bg-gray-200" />
-
-          <div className="flex items-center gap-0.5">
-            {ribbonActions.map((action) => (
-              <RibbonButton key={action.label} {...action} />
-            ))}
           </div>
         </div>
       </header>
