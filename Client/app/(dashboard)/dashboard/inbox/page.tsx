@@ -589,6 +589,7 @@ export default function InboxPage() {
   const counts = useMemo(
     () => ({
       inboxUnread: inboxThreads.reduce((acc, t) => acc + (t.unreadCount > 0 ? 1 : 0), 0),
+      inboxTotal: inboxThreads.length,
       drafts: drafts.length,
       sent: sent.length,
       trash: [...trashed].filter((id) => !deleted.has(id)).length,
@@ -739,11 +740,9 @@ export default function InboxPage() {
   ];
 
   const RAIL: { key: MailView; label: string; icon: LucideIcon; count?: number; soon?: boolean }[] = [
-    { key: 'inbox', label: 'Inbox', icon: Inbox, count: counts.inboxUnread },
+    { key: 'inbox', label: 'Inbox', icon: Inbox, count: counts.inboxTotal },
     { key: 'drafts', label: 'Drafts', icon: FileText, count: counts.drafts },
-    { key: 'scheduled', label: 'Scheduled', icon: Clock, soon: true },
     { key: 'sent', label: 'Sent', icon: Send, count: counts.sent },
-    { key: 'spam', label: 'Spam', icon: AlertOctagon, soon: true },
     { key: 'trash', label: 'Trash', icon: Trash2, count: counts.trash },
   ];
 
@@ -805,12 +804,21 @@ export default function InboxPage() {
   ];
   const ribbonActions = homeActions;
 
-  const FAVORITES: { label: string; icon: LucideIcon; count?: number; active: boolean; run: () => void }[] = [
+  const FAVORITES: {
+    label: string;
+    icon: LucideIcon;
+    count?: number;
+    soon?: boolean;
+    active: boolean;
+    run: () => void;
+  }[] = [
     { label: 'Starred', icon: Star, count: starred.size, active: view === 'inbox' && filter === 'starred', run: () => { setFilter('starred'); selectView('inbox'); } },
     { label: 'Unread', icon: Mail, count: counts.inboxUnread, active: view === 'inbox' && filter === 'unread', run: () => { setFilter('unread'); selectView('inbox'); } },
-    { label: 'Inbox', icon: Inbox, count: counts.inboxUnread, active: view === 'inbox' && filter === 'all', run: () => { setFilter('all'); selectView('inbox'); } },
+    { label: 'Inbox', icon: Inbox, count: counts.inboxTotal, active: view === 'inbox' && filter === 'all', run: () => { setFilter('all'); selectView('inbox'); } },
     { label: 'Drafts', icon: FileText, count: counts.drafts, active: view === 'drafts', run: () => selectView('drafts') },
     { label: 'Sent', icon: Send, count: counts.sent, active: view === 'sent', run: () => selectView('sent') },
+    { label: 'Scheduled', icon: Clock, soon: true, active: view === 'scheduled', run: () => selectView('scheduled') },
+    { label: 'Spam', icon: AlertOctagon, soon: true, active: view === 'spam', run: () => selectView('spam') },
   ];
 
   return (
