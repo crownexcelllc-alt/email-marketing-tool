@@ -827,12 +827,6 @@ export default function InboxPage() {
     else toast.message('Open a conversation or select messages to delete.');
   };
 
-  const NEW_MAIL_ITEMS = [
-    { label: 'Mail', icon: Mail, run: () => openCompose() },
-    { label: 'Event', icon: Calendar, run: () => selectView('calendar') },
-    { label: 'Group', icon: Users, run: () => router.push('/dashboard/contacts') },
-  ];
-
   const homeActions: RibbonDef[] = [
     { icon: Trash2, label: 'Delete', onClick: deleteAction, disabled: !canEditInbox },
     { icon: Archive, label: 'Archive', tone: 'success', onClick: archiveAction, disabled: !canEditInbox },
@@ -894,38 +888,14 @@ export default function InboxPage() {
         </div>
 
         <div className="flex items-center gap-1 overflow-x-auto border-b border-gray-200 px-3 py-2 shadow-sm">
-          <div className="flex shrink-0 items-center">
-            <button
-              onClick={() => openCompose()}
-              disabled={!canEditInbox || mailboxes.length === 0}
-              className="inline-flex h-9 items-center gap-2 rounded-l-lg bg-sky-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:opacity-50"
-            >
-              <MailPlus className="h-4 w-4" />
-              New mail
-            </button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  disabled={!canEditInbox || mailboxes.length === 0}
-                  className="inline-flex h-9 items-center rounded-r-lg border-l border-sky-500/40 bg-sky-600 px-2 text-white transition-colors hover:bg-sky-700 disabled:opacity-50"
-                  aria-label="More new items"
-                >
-                  <ChevronDown className="h-4 w-4" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-40">
-                {NEW_MAIL_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <DropdownMenuItem key={item.label} onClick={item.run}>
-                      <Icon className="mr-2 h-4 w-4 text-gray-500" />
-                      {item.label}
-                    </DropdownMenuItem>
-                  );
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+          <button
+            onClick={() => openCompose()}
+            disabled={!canEditInbox || mailboxes.length === 0}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-sky-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:opacity-50"
+          >
+            <MailPlus className="h-4 w-4" />
+            New mail
+          </button>
 
           <span className="mx-2 h-10 w-px shrink-0 bg-gray-200" />
 
